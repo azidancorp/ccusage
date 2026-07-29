@@ -177,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn records_service_tier_transitions_for_following_usage() {
+    fn applies_service_tier_transitions_at_the_next_turn_context() {
         let service_tier = |timestamp: &str, value: &str| {
             json!({
                 "timestamp": timestamp,
@@ -187,6 +187,16 @@ mod tests {
                     "thread_settings": {
                         "service_tier": value,
                     },
+                },
+            })
+            .to_string()
+        };
+        let turn_context = |timestamp: &str| {
+            json!({
+                "timestamp": timestamp,
+                "type": "turn_context",
+                "payload": {
+                    "model": "gpt-5.6-sol",
                 },
             })
             .to_string()
@@ -213,30 +223,41 @@ mod tests {
         let fixture = fs_fixture!({
             "session.jsonl": [
                 service_tier("2026-07-22T00:00:00.000Z", "default"),
+                turn_context("2026-07-22T00:00:00.500Z"),
                 token_count("2026-07-22T00:00:01.000Z", 10),
                 service_tier("2026-07-22T00:00:02.000Z", "priority"),
                 token_count("2026-07-22T00:00:03.000Z", 20),
-                service_tier("2026-07-22T00:00:04.000Z", "default"),
-                token_count("2026-07-22T00:00:05.000Z", 30),
-                service_tier("2026-07-22T00:00:06.000Z", "fast"),
-                token_count("2026-07-22T00:00:07.000Z", 40),
+                turn_context("2026-07-22T00:00:03.500Z"),
+                token_count("2026-07-22T00:00:04.000Z", 30),
+                service_tier("2026-07-22T00:00:05.000Z", "default"),
+                token_count("2026-07-22T00:00:06.000Z", 40),
+                turn_context("2026-07-22T00:00:06.500Z"),
+                token_count("2026-07-22T00:00:07.000Z", 50),
+                service_tier("2026-07-22T00:00:08.000Z", "fast"),
+                turn_context("2026-07-22T00:00:08.500Z"),
+                token_count("2026-07-22T00:00:09.000Z", 60),
             ]
             .join("\n"),
         });
 
         let events = load_codex_events_from_directory(fixture.root(), true).unwrap();
 
-        assert_eq!(events.len(), 4);
+        assert_eq!(events.len(), 6);
         assert_eq!(
             events[0].service_tier,
             Some(crate::CodexServiceTier::Standard)
         );
-        assert_eq!(events[1].service_tier, Some(crate::CodexServiceTier::Fast));
         assert_eq!(
-            events[2].service_tier,
+            events[1].service_tier,
             Some(crate::CodexServiceTier::Standard)
         );
+        assert_eq!(events[2].service_tier, Some(crate::CodexServiceTier::Fast));
         assert_eq!(events[3].service_tier, Some(crate::CodexServiceTier::Fast));
+        assert_eq!(
+            events[4].service_tier,
+            Some(crate::CodexServiceTier::Standard)
+        );
+        assert_eq!(events[5].service_tier, Some(crate::CodexServiceTier::Fast));
     }
 
     /// Codex emits `thread_settings_applied` without a `service_tier` key for
@@ -275,17 +296,29 @@ mod tests {
             })
             .to_string()
         };
+        let turn_context = |timestamp: &str| {
+            json!({
+                "timestamp": timestamp,
+                "type": "turn_context",
+                "payload": { "model": "gpt-5.6-sol" },
+            })
+            .to_string()
+        };
         let fixture = fs_fixture!({
             "session.jsonl": [
                 settings("2026-07-22T00:00:00.000Z", json!({"service_tier": "priority"})),
+                turn_context("2026-07-22T00:00:00.500Z"),
                 token_count("2026-07-22T00:00:01.000Z", 10),
                 // Auto-review thread settings: no service_tier key at all.
                 settings("2026-07-22T00:00:02.000Z", json!({"model": "codex-auto-review"})),
+                turn_context("2026-07-22T00:00:02.500Z"),
                 token_count("2026-07-22T00:00:03.000Z", 20),
                 // Recognized tier again, then an unrecognized one that clears it.
                 settings("2026-07-22T00:00:04.000Z", json!({"service_tier": "standard"})),
+                turn_context("2026-07-22T00:00:04.500Z"),
                 token_count("2026-07-22T00:00:05.000Z", 30),
                 settings("2026-07-22T00:00:06.000Z", json!({"service_tier": "flex"})),
+                turn_context("2026-07-22T00:00:06.500Z"),
                 token_count("2026-07-22T00:00:07.000Z", 40),
             ]
             .join("\n"),

@@ -169,6 +169,7 @@ pub(super) fn visit_codex_session_file(
     let mut current_model: Option<String> = None;
     let mut current_model_is_fallback = false;
     let mut current_service_tier = None;
+    let mut pending_service_tier = None;
     let fallback_timestamp = file_modified_timestamp(path);
     let mut replay = match replayed_prefix {
         Some(prefix) => CodexReplayState::MatchingParent { prefix, index: 0 },
@@ -243,6 +244,7 @@ pub(super) fn visit_codex_session_file(
                     &mut current_model,
                     &mut current_model_is_fallback,
                     &mut current_service_tier,
+                    &mut pending_service_tier,
                     &mut visit_filtered,
                 )?;
             }
@@ -280,10 +282,14 @@ fn visit_codex_session_entry(
     current_model: &mut Option<String>,
     current_model_is_fallback: &mut bool,
     current_service_tier: &mut Option<CodexServiceTier>,
+    pending_service_tier: &mut Option<Option<CodexServiceTier>>,
     visit: &mut impl FnMut(CodexTokenUsageEvent) -> Result<()>,
 ) -> Result<()> {
     let entry_type = value.entry_type.as_deref();
     if entry_type == Some("turn_context") {
+        if let Some(service_tier) = pending_service_tier.take() {
+            *current_service_tier = service_tier;
+        }
         if let Some(model) = value.payload.as_ref().and_then(codex_model_from_payload) {
             *current_model = Some(model);
             *current_model_is_fallback = false;
@@ -310,7 +316,7 @@ fn visit_codex_session_entry(
             .as_ref()
             .and_then(|settings| settings.service_tier.as_deref())
         {
-            *current_service_tier = codex_service_tier(recorded);
+            *pending_service_tier = Some(codex_service_tier(recorded));
         }
         return Ok(());
     }

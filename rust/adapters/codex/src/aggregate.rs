@@ -765,7 +765,13 @@ mod tests {
             },
         })
         .to_string();
-        let rollout = format!("{service_tier_line}\n{usage_line}");
+        let turn_context_line = json!({
+            "timestamp": "2026-05-29T08:00:30.000Z",
+            "type": "turn_context",
+            "payload": { "model": "gpt-5.2" },
+        })
+        .to_string();
+        let rollout = format!("{service_tier_line}\n{turn_context_line}\n{usage_line}");
         let unclassified_first = fs_fixture!({
             "sessions/a-unclassified.jsonl": &usage_line,
             "sessions/z-recorded.jsonl": &rollout,
@@ -843,7 +849,7 @@ mod tests {
         .to_string();
         let rollout = |service_tier: &str| {
             format!(
-                "{}\n{usage_line}",
+                "{}\n{}\n{usage_line}",
                 json!({
                     "timestamp": "2026-05-29T08:00:00.000Z",
                     "type": "event_msg",
@@ -851,7 +857,12 @@ mod tests {
                         "type": "thread_settings_applied",
                         "thread_settings": { "service_tier": service_tier },
                     },
-                })
+                }),
+                json!({
+                    "timestamp": "2026-05-29T08:00:30.000Z",
+                    "type": "turn_context",
+                    "payload": { "model": "gpt-5.2" },
+                }),
             )
         };
         let standard = rollout("default");
@@ -930,9 +941,21 @@ mod tests {
             },
         })
         .to_string();
+        let fast_turn = json!({
+            "timestamp": "2026-07-09T08:00:30.000Z",
+            "type": "turn_context",
+            "payload": { "model": "gpt-5.6-sol" },
+        })
+        .to_string();
+        let standard_turn = json!({
+            "timestamp": "2026-07-09T08:02:30.000Z",
+            "type": "turn_context",
+            "payload": { "model": "gpt-5.6-sol" },
+        })
+        .to_string();
         let fixture = fs_fixture!({
             "sessions/root.jsonl": &format!(
-                "{fast_marker}\n{long_line}\n{standard_marker}\n{short_line}"
+                "{fast_marker}\n{fast_turn}\n{long_line}\n{standard_marker}\n{standard_turn}\n{short_line}"
             ),
         });
         let shared = SharedArgs {
@@ -982,6 +1005,12 @@ mod tests {
                         "type": "thread_settings_applied",
                         "thread_settings": { "service_tier": service_tier },
                     },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": usage_timestamp,
+                    "type": "turn_context",
+                    "payload": { "model": "gpt-5.6-sol" },
                 })
                 .to_string(),
                 json!({
