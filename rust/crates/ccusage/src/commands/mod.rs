@@ -9,11 +9,13 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use ccusage_adapter_common::cache;
+
 use crate::pricing::PricingMap;
 use crate::{
     BucketKind, Color, Context, DEFAULT_RECENT_DAYS, DEFAULT_SESSION_DURATION_HOURS,
     MILLIS_PER_DAY, MILLIS_PER_MINUTE, Result, SessionAccumulator, TimestampMs, UsageSummary,
-    adapter::{cache, claude},
+    adapter::claude,
     block_json, calculate_burn_rate,
     cli::{
         AgentReportKind, BlocksArgs, CostSource, DailyArgs, SessionArgs, SharedArgs, SortOrder,

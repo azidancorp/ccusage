@@ -4,7 +4,7 @@
 
 > ⚠️ Codex log support is experimental while the Codex CLI log format continues to evolve.
 
-ccusage can read OpenAI Codex CLI session logs as one of its supported local data sources. Codex uses the same unified and focused report model as Claude Code, OpenCode, Amp, Droid, Codebuff, Hermes Agent, pi-agent, Goose, OpenClaw, Kilo, Kimi, Qwen, GitHub Copilot CLI, and Gemini CLI.
+ccusage can read OpenAI Codex CLI session logs as one of its supported local data sources. Codex uses the same unified and focused report model as Claude Code, OpenCode, Amp, Droid, Codebuff, Hermes Agent, pi-agent, Goose, OpenClaw, Kilo, Kimi, Qwen, GitHub Copilot CLI, Gemini CLI, and Antigravity.
 
 ## Focused Views
 
@@ -45,10 +45,10 @@ These views support `--json`, `--compact`, `--offline`, and `--speed auto|standa
 
 ## What Gets Calculated
 
-- **Token deltas** – Each `event_msg` with `payload.type === "token_count"` reports cumulative totals. The CLI subtracts the previous totals to recover per-turn token usage (input, cached input, output, reasoning, total).
-- **Per-model grouping** – The `turn_context` metadata specifies the active model. We aggregate tokens per day/month and per model. Sessions lacking model metadata (seen in early September 2025 builds) are skipped.
+- **Token deltas** – Each `event_msg` with `payload.type === "token_count"` reports cumulative totals and, when available, the latest request delta. This personal branch counts every distinct row in `thread_spawn` subagent and `forked_from_id` files, including copied parent-history rows. Exact repeated cumulative snapshots are still suppressed. This is a personal accounting convention, not a claim that Codex billed the copied history again.
+- **Per-model grouping** – The active `turn_context` specifies the model for newly counted usage. We aggregate tokens per day/month and per model. Sessions lacking model metadata (seen in early September 2025 builds) are skipped.
 - **Pricing** – Rates come from LiteLLM's pricing dataset via the shared `LiteLLMPricingFetcher`. Codex's internal review label is resolved to the newest known model for the log date before pricing is calculated.
-- **Speed pricing** – `--speed auto` is the default. For Codex CLI v0.144+ logs, ccusage uses recorded `thread_settings_applied` service-tier snapshots: `priority` and legacy `fast` price as fast mode, while `default`, `flex`, missing, or unknown recorded tiers price as standard mode. Older logs without recorded thread tiers use the historical local fast-mode fallback. Fast mode uses the model-specific LiteLLM multiplier when available and otherwise falls back to 2x pricing. Pass `--speed fast` or `--speed standard` to override automatic detection.
+- **Speed pricing** – `--speed auto` is the default. For rollouts written by Codex CLI 0.144.0 and later, ccusage applies recorded `thread_settings_applied` tier changes chronologically: `priority` and legacy `fast` use Fast pricing, while `default` uses Standard pricing. Older unmarked usage uses the personal historical Fast windows documented below; all remaining unclassified usage is Standard. Pass `--speed fast` or `--speed standard` to override every recorded tier. Fast pricing uses a model-specific multiplier when available and a personal 2× fallback otherwise.
 - **Legacy fallback** – Early September 2025 logs that never recorded `turn_context` metadata are still included; the CLI assumes `gpt-5` for pricing so you can review the tokens even though the model tag is missing (the JSON output also marks these rows with `"isFallback": true`).
 - **Cost formula** – Non-cached input uses the standard input price; cached input uses the cache-read price (falling back to the input price when missing); and output tokens are billed at the output price. All prices are per million tokens. Reasoning tokens may be shown for reference, but they are part of the output charge and are not billed separately.
 - **Totals and reports** – Daily, monthly, and session views display per-model breakdowns, overall totals, and optional JSON for automation.
@@ -64,12 +64,19 @@ When Codex emits a model alias, the CLI automatically resolves it through the Li
 
 ## Speed Pricing
 
-By default, `ccusage codex` uses `--speed auto`. For Codex CLI v0.144+ session logs, Codex records thread-level service-tier snapshots. ccusage prices turns after the next `turn_context` as fast when the recorded tier is `priority` or legacy `fast`; recorded `default`, `flex`, missing, or unknown tiers price as standard. Older logs without recorded thread tiers keep the historical local fast-mode fallback.
+By default, `ccusage codex` uses `--speed auto`. Codex CLI 0.144.0 and later can persist `thread_settings_applied` events in session rollouts. ccusage associates each token event with the most recent recognized setting: `service_tier = "priority"` or legacy `"fast"` is Fast, and `"default"` is Standard. This supports sessions that switch modes over time instead of applying one multiplier to the entire day or session.
 
-Fast mode uses the model-specific LiteLLM multiplier when available and otherwise falls back to 2x pricing. Use `--speed fast` or `--speed standard` when you want an explicit override for a whole report.
+Some usage remains unclassified, including older rollouts, saved headless `codex exec --json` output, and startup usage before the first persisted settings event. Auto mode does not infer those rows from the current `config.toml`, because that global file cannot establish the historical tier of a particular thread. Instead, this personal branch treats unclassified usage as Fast only in these half-open UTC windows:
+
+- `2026-04-07T00:00:00.000Z` through `2026-05-09T00:00:00.000Z`
+- `2026-05-14T19:33:00.000Z` through `2026-07-10T09:06:20.097Z`
+
+All other unclassified usage is Standard. Explicit `--speed fast` and `--speed standard` override recorded and historical tiers.
+
+Fast pricing uses a model-specific multiplier when one is published. GPT-5.6 Sol, Terra, and Luna use the [documented 2× API Priority rate](https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode). This is distinct from the 2.5× ChatGPT credit-consumption rate shown for GPT-5.6 Fast mode: ccusage's `costUSD` is an API-equivalent estimate, not a ChatGPT credit balance. When a model has no explicit Fast multiplier, this personal branch falls back to 2×.
 
 ```bash
-# Default: recorded thread tiers when available
+# Default: use recorded tiers, then the personal historical fallback
 ccusage codex daily --speed auto
 
 # Force fast pricing

@@ -30,7 +30,10 @@ in
           hooks = {
             renovate-config-validator = {
               enable = true;
-              entry = "${lib.getExe pkgs.renovate} --strict config-validator";
+              # `renovate config-validator` does not exist as a subcommand, and
+              # `--strict` is only understood by the standalone validator, so the
+              # hook silently failed with "unknown option" whenever it did run.
+              entry = "${pkgs.renovate}/bin/renovate-config-validator --strict";
               files = "renovate\\.json5?$";
               pass_filenames = false;
               stages = [
@@ -104,7 +107,7 @@ in
             node-test = {
               enable = true;
               name = "node test";
-              entry = "${lib.getExe pkgs.nodejs} --test apps/ccusage/src/cli.test.ts nix/models-dev-compact.test.ts";
+              entry = "${lib.getExe pkgs.nodejs} --test apps/ccusage/src/cli.test.ts nix/tools/models-dev-gen/compact.test.ts";
               files = "\\.(ts|tsx|js|jsx|mjs|cjs)$";
               pass_filenames = false;
               stages = [ "pre-push" ];
