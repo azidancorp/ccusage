@@ -8,13 +8,20 @@ need separate entries.
 
 ## Audit Baseline
 
-- Last audited: 2026-07-26.
-- Merged `main` through `409b4a53` into `personal` at `c50a5215`.
-- The two incorporated `main` commits refactor the native-package and PR-comment
-  Nushell scripts and add upstream Codex replay deduplication.
-- The Codex replay change was intentionally not applied to the resulting tree:
-  `personal` continues to count copied parent history as documented below.
-  No other active personal divergence was absorbed or retired by this merge.
+- Last audited: 2026-07-29.
+- Merged `main` through `c4be7c15` (`v20.0.19`) into `personal` at
+  `6636e677`.
+- The 33 incorporated `main` commits split the Rust workspace into adapter and
+  support crates, add `--last`, fix OpenCode date filtering and Codex derived
+  reasoning totals, update replay handling and pricing snapshots, and revise
+  Nix, CI, and dependency management.
+- The crate split moved every active personal implementation to its new owner.
+  Codex tier changes still take effect at the following `turn_context`
+  (`13289ca5`), and the append-aware grouped cache still retains parser state
+  across appended rows (`1764cb9b`).
+- Upstream replay suppression was intentionally not applied to the resulting
+  tree: `personal` continues to count copied parent history as documented
+  below. No active personal divergence was absorbed or retired by this merge.
 - The `backup/personal-*` refs are ancestors of `personal`; they contain no
   additional divergence that needs to be recovered.
 
@@ -47,14 +54,15 @@ Origins: `4dfd76cc`, `cd324ec6`, and `24224a53`.
   discriminators or cost-policy key. Never reuse cached costs across incompatible
   tier or replay-accounting semantics.
 
-Primary owners: `rust/crates/ccusage/src/adapter/codex/{parser,speed,loader,aggregate,report}.rs`.
+Primary owners:
+`rust/adapters/codex/src/{parser,speed,loader,aggregate,report}.rs`.
 
 ## Persistent Usage and Pricing Caches
 
 Origins: `bdd51021` and `0b90dd79`.
 
 - Keep the shared Rust usage-cache helper in
-  `rust/crates/ccusage/src/adapter/cache.rs`.
+  `rust/adapters/common/src/cache.rs`.
 - Keep root Claude `daily`/`session` summary caching and OpenCode summary
   caching.
 - Keep all-agent row caching for Claude, Codex, and OpenCode.
@@ -86,8 +94,8 @@ Origins: `2a37bfce` and GLM-5.2 context correction `103f5ad6`.
   when OpenCode stored a zero or omitted cost. Explicit calculate mode may use
   embedded pricing.
 
-Primary owners: `rust/crates/ccusage/src/pricing.rs` and
-`rust/crates/ccusage/src/adapter/opencode/{loader,parser,report}.rs`.
+Primary owners: `rust/crates/ccusage-core/src/pricing.rs` and
+`rust/adapters/opencode/src/{loader,parser,report}.rs`.
 
 ## Kimi Source Fidelity
 
@@ -103,7 +111,7 @@ Origins: `ab66e270`, `0607acdb`, and `1336a2b6`.
 - Preserve configured display slugs while mapping `kimi-for-coding` variants to
   the timestamp-appropriate K2.5 or K2.6 pricing candidate.
 
-Primary owners: `rust/crates/ccusage/src/adapter/kimi/{paths,parser,loader}.rs`.
+Primary owners: `rust/adapters/kimi/src/{paths,parser,loader}.rs`.
 
 ## Unified Report Presentation
 
@@ -115,7 +123,7 @@ Origins: `87597235` and full-date restoration `06d84397`.
   table's minimum full-date layout fits. If it cannot fit, compact or split the
   date instead of replacing the day with an ellipsis.
 
-Primary owners: `rust/crates/ccusage/src/adapter/all/report.rs`,
+Primary owners: `rust/crates/ccusage-adapter-all/src/report.rs`,
 `rust/crates/ccusage-cli`, and `rust/crates/ccusage-terminal/src/table.rs`.
 
 ## Antigravity Heuristic Adapter
@@ -123,6 +131,7 @@ Primary owners: `rust/crates/ccusage/src/adapter/all/report.rs`,
 Origins: `1c1cbfd0`, `925413c9`, `6a0db490`, and `51c15779`.
 
 - Keep `ccusage antigravity` and Antigravity rows in unified all-agent reports.
+- Keep Antigravity included when the root report uses `--last`.
 - Read `${ANTIGRAVITY_DATA_DIR:-~/.gemini/antigravity-cli}` conversation
   databases without modifying them.
 - Preserve the documented heuristic behavior: estimate tokens at 3.8
@@ -134,7 +143,7 @@ Origins: `1c1cbfd0`, `925413c9`, `6a0db490`, and `51c15779`.
 - Treat `antigravity-analysis/` as historical provenance only. Runtime code and
   current docs are authoritative; the older integration blueprint is not.
 
-Primary owner: `rust/crates/ccusage/src/adapter/antigravity`.
+Primary owner: `rust/adapters/antigravity`.
 
 ## Retired or Rejected Divergences
 
