@@ -120,7 +120,7 @@ fn read_codex_session_files_parallel_by_file(
 
 fn read_codex_session_file(sessions_dir: &Path, path: &Path) -> Vec<CodexTokenUsageEvent> {
     let mut events = Vec::new();
-    let _ = visit_codex_session_file(sessions_dir, path, None, |event| {
+    let _ = visit_codex_session_file(sessions_dir, path, |event| {
         events.push(event);
         Ok(())
     });

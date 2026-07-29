@@ -9,22 +9,28 @@ use std::{
 use compact_str::CompactString;
 use jiff::tz::TimeZone as JiffTimeZone;
 use rustc_hash::FxHasher;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     CodexGroup, CodexServiceTier, CodexTokenUsageEvent, CodexUsageBucket, Result,
     cli::{AgentReportKind, SharedArgs, WeekDay},
-    fast::FxHashMap,
+    fast::{FxHashMap, FxHashSet},
     format_date_tz, merge_codex_service_tiers, parse_ts_timestamp, parse_tz, wants_json,
     week_start,
 };
 
 use super::{parser, paths};
 
-#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+use ccusage_adapter_common::cache::FileState;
+
+const CODEX_GROUPS_CACHE_DISCRIMINATOR: &str = "codex-groups-personal-v5";
+const CODEX_GROUPS_POLICY: &str = "personal-replay-tier-and-append-v5";
+
+#[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 struct CodexEventKey {
     session_hash: u64,
     session_len: usize,
-    timestamp: crate::TimestampMs,
+    timestamp_ms: i64,
     model_hash: u64,
     model_len: usize,
     input_tokens: u64,
@@ -34,6 +40,7 @@ struct CodexEventKey {
     total_tokens: u64,
 }
 
+#[derive(Debug, Clone)]
 struct CodexDedupeRecord {
     service_tier: Option<CodexServiceTier>,
     model: CompactString,
@@ -46,6 +53,16 @@ type CodexDedupeShards = [Mutex<CodexDedupeMap>];
 struct CodexAggregation {
     groups: BTreeMap<String, CodexGroup>,
     seen: CodexDedupeMap,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedCodexGroups {
+    policy: String,
+    file_states: BTreeMap<String, FileState>,
+    parser_states: BTreeMap<String, parser::CodexParserState>,
+    complete_lines: BTreeMap<String, bool>,
+    seen: Vec<CodexEventKey>,
+    groups: BTreeMap<String, CodexGroup>,
 }
 
 /// Read-only inputs every file of one aggregation run shares.
@@ -61,38 +78,288 @@ pub fn load_groups(
     kind: AgentReportKind,
 ) -> Result<BTreeMap<String, CodexGroup>> {
     let sources = paths::codex_usage_sources()?;
-    let files = if let [source] = sources.as_slice() {
-        paths::collect_codex_usage_files(&source.dir)
-    } else {
-        paths::collect_deduped_codex_usage_files(&sources)
-            .into_iter()
-            .flat_map(|group| group.files)
-            .collect()
-    };
+    let files = source_files_from_sources(&sources);
+    let file_states = file_states_for_files(&files);
     let signature = ccusage_adapter_common::cache::create_file_state_signature(
         &files,
-        &["policy=personal-replay-and-tier-v4".to_string()],
+        &[format!("policy={CODEX_GROUPS_POLICY}")],
     );
-    ccusage_adapter_common::cache::load_source_value_with_cache(
+    if let Some((cached_signature, cached)) =
+        ccusage_adapter_common::cache::read_source_value_cache_entry::<CachedCodexGroups>(
+            "codex",
+            kind,
+            shared,
+            CODEX_GROUPS_CACHE_DISCRIMINATOR,
+        )
+        && cached.policy == CODEX_GROUPS_POLICY
+    {
+        if cached_signature == signature {
+            return Ok(cached.groups);
+        }
+        if let Some(updated) =
+            update_cached_groups_for_appends(cached, &sources, &file_states, shared, kind)?
+        {
+            ccusage_adapter_common::cache::write_source_value_cache_entry(
+                "codex",
+                kind,
+                shared,
+                CODEX_GROUPS_CACHE_DISCRIMINATOR,
+                &signature,
+                &updated,
+            );
+            return Ok(updated.groups);
+        }
+    }
+
+    let loaded = load_groups_cache_value(&sources, file_states, shared, kind)?;
+    ccusage_adapter_common::cache::write_source_value_cache_entry(
         "codex",
         kind,
         shared,
-        "codex-groups-personal-v4",
+        CODEX_GROUPS_CACHE_DISCRIMINATOR,
         &signature,
-        || {
-            if sources.len() == 1 && !wants_json(shared) {
-                return load_groups_from_directory(&sources[0].dir, shared, kind);
-            }
-            load_groups_from_sources(&sources, shared, kind)
-        },
-    )
+        &loaded,
+    );
+    Ok(loaded.groups)
 }
 
+fn load_groups_cache_value(
+    sources: &[paths::CodexUsageSource],
+    file_states: BTreeMap<String, FileState>,
+    shared: &SharedArgs,
+    kind: AgentReportKind,
+) -> Result<CachedCodexGroups> {
+    let (groups, seen) = load_groups_uncached_with_seen(sources, shared, kind)?;
+    let parser_states = parser_states_for_recent_files(sources, &file_states, 8)?;
+    let complete_lines = parser_states
+        .keys()
+        .filter_map(|file| {
+            let path = Path::new(file);
+            file_ends_with_newline(path).map(|complete| (file.clone(), complete))
+        })
+        .collect();
+    Ok(CachedCodexGroups {
+        policy: CODEX_GROUPS_POLICY.to_string(),
+        file_states,
+        parser_states,
+        complete_lines,
+        seen: seen.keys().cloned().collect(),
+        groups,
+    })
+}
+
+fn load_groups_uncached_with_seen(
+    sources: &[paths::CodexUsageSource],
+    shared: &SharedArgs,
+    kind: AgentReportKind,
+) -> Result<(BTreeMap<String, CodexGroup>, CodexDedupeMap)> {
+    if sources.len() == 1 && !wants_json(shared) {
+        load_groups_from_directory_with_seen(&sources[0].dir, shared, kind)
+    } else {
+        load_groups_from_sources_with_seen(sources, shared, kind)
+    }
+}
+
+fn source_files_from_sources(sources: &[paths::CodexUsageSource]) -> Vec<PathBuf> {
+    let mut files = if let [source] = sources {
+        paths::collect_codex_usage_files(&source.dir)
+    } else {
+        paths::collect_deduped_codex_usage_files(sources)
+            .into_iter()
+            .flat_map(|group| group.files)
+            .collect::<Vec<_>>()
+    };
+    files.sort();
+    files.dedup();
+    files
+}
+
+fn file_states_for_files(files: &[PathBuf]) -> BTreeMap<String, FileState> {
+    files
+        .iter()
+        .filter_map(|file| {
+            ccusage_adapter_common::cache::file_state(file)
+                .map(|state| (file.to_string_lossy().into_owned(), state))
+        })
+        .collect()
+}
+
+fn source_dirs_by_file(sources: &[paths::CodexUsageSource]) -> BTreeMap<String, PathBuf> {
+    if let [source] = sources {
+        return paths::collect_codex_usage_files(&source.dir)
+            .into_iter()
+            .map(|file| (file.to_string_lossy().into_owned(), source.dir.clone()))
+            .collect();
+    }
+    paths::collect_deduped_codex_usage_files(sources)
+        .into_iter()
+        .flat_map(|group| {
+            group
+                .files
+                .into_iter()
+                .map(move |file| (file.to_string_lossy().into_owned(), group.dir.clone()))
+        })
+        .collect()
+}
+
+fn parser_states_for_recent_files(
+    sources: &[paths::CodexUsageSource],
+    file_states: &BTreeMap<String, FileState>,
+    limit: usize,
+) -> Result<BTreeMap<String, parser::CodexParserState>> {
+    let source_dirs = source_dirs_by_file(sources);
+    let mut files = file_states.iter().collect::<Vec<_>>();
+    files.sort_by(|(_, left), (_, right)| {
+        right
+            .modified_secs
+            .cmp(&left.modified_secs)
+            .then_with(|| right.modified_nanos.cmp(&left.modified_nanos))
+            .then_with(|| right.size.cmp(&left.size))
+    });
+    let mut states = BTreeMap::new();
+    for (file, _) in files.into_iter().take(limit) {
+        let Some(sessions_dir) = source_dirs.get(file) else {
+            continue;
+        };
+        let state = parser::visit_codex_session_file_from_offset(
+            sessions_dir,
+            Path::new(file),
+            0,
+            parser::CodexParserState::default(),
+            |_| Ok(()),
+        )?;
+        states.insert(file.clone(), state);
+    }
+    Ok(states)
+}
+
+fn file_ends_with_newline(path: &Path) -> Option<bool> {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    if len == 0 {
+        return Some(true);
+    }
+    file.seek(SeekFrom::End(-1)).ok()?;
+    let mut byte = [0_u8; 1];
+    file.read_exact(&mut byte).ok()?;
+    Some(byte[0] == b'\n')
+}
+
+fn update_cached_groups_for_appends(
+    mut cached: CachedCodexGroups,
+    sources: &[paths::CodexUsageSource],
+    current_states: &BTreeMap<String, FileState>,
+    shared: &SharedArgs,
+    kind: AgentReportKind,
+) -> Result<Option<CachedCodexGroups>> {
+    if cached
+        .file_states
+        .keys()
+        .any(|file| !current_states.contains_key(file))
+    {
+        return Ok(None);
+    }
+
+    let source_dirs = source_dirs_by_file(sources);
+    let mut changed = Vec::new();
+    for (file, current) in current_states {
+        match cached.file_states.get(file) {
+            Some(previous) if previous == current => {}
+            Some(previous)
+                if current.size > previous.size
+                    && cached.complete_lines.get(file).copied().unwrap_or(false)
+                    && cached.parser_states.contains_key(file) =>
+            {
+                changed.push((file.clone(), previous.size))
+            }
+            None => changed.push((file.clone(), 0)),
+            Some(_) => return Ok(None),
+        }
+    }
+    if changed.is_empty() {
+        cached.file_states = current_states.clone();
+        return Ok(Some(cached));
+    }
+    if changed.len() > 16 {
+        return Ok(None);
+    }
+
+    let timezone = parse_tz(shared.timezone.as_deref()).or_else(|| Some(JiffTimeZone::system()));
+    let baseline_keys = cached.seen.iter().cloned().collect::<FxHashSet<_>>();
+    let mut delta = CodexAggregation {
+        groups: BTreeMap::new(),
+        seen: FxHashMap::default(),
+    };
+    let mut found_baseline_duplicate = false;
+
+    for (file, offset) in changed {
+        let Some(sessions_dir) = source_dirs.get(&file) else {
+            return Ok(None);
+        };
+        let parser_state = if offset == 0 {
+            parser::CodexParserState::default()
+        } else {
+            let Some(state) = cached.parser_states.remove(&file) else {
+                return Ok(None);
+            };
+            state
+        };
+        let next_state = parser::visit_codex_session_file_from_offset(
+            sessions_dir,
+            Path::new(&file),
+            offset,
+            parser_state,
+            |event| {
+                let Some(model) = event.model.as_deref().filter(|model| !model.is_empty()) else {
+                    return Ok(());
+                };
+                let model = crate::model_aliases::resolve_model_name(model);
+                let timestamp = parse_ts_timestamp(&event.timestamp).ok_or_else(|| {
+                    crate::cli_error(format!("Invalid Codex timestamp: {}", event.timestamp))
+                })?;
+                let key = codex_event_key(&event, timestamp, model.as_ref(), kind);
+                if baseline_keys.contains(&key) {
+                    found_baseline_duplicate = true;
+                    return Ok(());
+                }
+                add_event_to_groups_local(&event, kind, timezone.as_ref(), shared, &mut delta)
+            },
+        )?;
+        cached.parser_states.insert(file.clone(), next_state);
+        if let Some(complete) = file_ends_with_newline(Path::new(&file)) {
+            cached.complete_lines.insert(file.clone(), complete);
+        }
+        if let Some(state) = current_states.get(&file) {
+            cached.file_states.insert(file, *state);
+        }
+    }
+
+    if found_baseline_duplicate {
+        return Ok(None);
+    }
+
+    apply_recorded_usage_entries(&mut delta.groups, delta.seen.iter(), shared, kind);
+    merge_groups(&mut cached.groups, delta.groups);
+    cached.seen.extend(delta.seen.keys().cloned());
+    Ok(Some(cached))
+}
+
+#[cfg(test)]
 fn load_groups_from_sources(
     sources: &[paths::CodexUsageSource],
     shared: &SharedArgs,
     kind: AgentReportKind,
 ) -> Result<BTreeMap<String, CodexGroup>> {
+    Ok(load_groups_from_sources_with_seen(sources, shared, kind)?.0)
+}
+
+fn load_groups_from_sources_with_seen(
+    sources: &[paths::CodexUsageSource],
+    shared: &SharedArgs,
+    kind: AgentReportKind,
+) -> Result<(BTreeMap<String, CodexGroup>, CodexDedupeMap)> {
     let file_groups = paths::collect_deduped_codex_usage_files(sources);
     let mut groups = BTreeMap::new();
     let seen = create_dedupe_shards();
@@ -111,14 +378,23 @@ fn load_groups_from_sources(
         );
     }
     apply_recorded_usage_from_shards(&mut groups, &seen, shared, kind);
-    Ok(groups)
+    Ok((groups, collect_dedupe_shards(&seen)))
 }
 
+#[cfg(test)]
 pub(super) fn load_groups_from_directory(
     sessions_dir: &Path,
     shared: &SharedArgs,
     kind: AgentReportKind,
 ) -> Result<BTreeMap<String, CodexGroup>> {
+    Ok(load_groups_from_directory_with_seen(sessions_dir, shared, kind)?.0)
+}
+
+fn load_groups_from_directory_with_seen(
+    sessions_dir: &Path,
+    shared: &SharedArgs,
+    kind: AgentReportKind,
+) -> Result<(BTreeMap<String, CodexGroup>, CodexDedupeMap)> {
     let files = paths::collect_codex_usage_files(sessions_dir);
     let run = CodexAggregateRun {
         sessions_dir,
@@ -127,12 +403,14 @@ pub(super) fn load_groups_from_directory(
         kind,
     };
     if shared.single_thread {
-        return aggregate_files_local(&run);
+        let CodexAggregation { mut groups, seen } = aggregate_files_local_with_seen(&run)?;
+        apply_recorded_usage_entries(&mut groups, seen.iter(), shared, kind);
+        return Ok((groups, seen));
     }
     let seen = create_dedupe_shards();
     let mut groups = aggregate_files_parallel(&run, &seen)?;
     apply_recorded_usage_from_shards(&mut groups, &seen, shared, kind);
-    Ok(groups)
+    Ok((groups, collect_dedupe_shards(&seen)))
 }
 
 fn aggregate_files_with_dedupe(
@@ -205,15 +483,9 @@ fn aggregate_file(
     seen: &CodexDedupeShards,
     groups: &mut BTreeMap<String, CodexGroup>,
 ) -> Result<()> {
-    parser::visit_codex_session_file(run.sessions_dir, file, None, |event| {
+    parser::visit_codex_session_file(run.sessions_dir, file, |event| {
         add_event_to_groups(&event, run.kind, timezone, run.shared, seen, groups)
     })
-}
-
-fn aggregate_files_local(run: &CodexAggregateRun<'_>) -> Result<BTreeMap<String, CodexGroup>> {
-    let CodexAggregation { mut groups, seen } = aggregate_files_local_with_seen(run)?;
-    apply_recorded_usage_entries(&mut groups, seen.iter(), run.shared, run.kind);
-    Ok(groups)
 }
 
 fn aggregate_files_local_with_seen(run: &CodexAggregateRun<'_>) -> Result<CodexAggregation> {
@@ -235,7 +507,7 @@ fn aggregate_file_local(
     timezone: Option<&JiffTimeZone>,
     aggregation: &mut CodexAggregation,
 ) -> Result<()> {
-    parser::visit_codex_session_file(run.sessions_dir, file, None, |event| {
+    parser::visit_codex_session_file(run.sessions_dir, file, |event| {
         add_event_to_groups_local(&event, run.kind, timezone, run.shared, aggregation)
     })
 }
@@ -436,15 +708,16 @@ fn apply_recorded_usage_entries<'a>(
 ) {
     let timezone = parse_tz(shared.timezone.as_deref()).or_else(|| Some(JiffTimeZone::system()));
     for (key, record) in records {
+        let timestamp = crate::TimestampMs::from_millis(key.timestamp_ms);
         let service_tier = record.service_tier.or_else(|| {
-            super::speed::is_personal_historical_fast_window(key.timestamp)
+            super::speed::is_personal_historical_fast_window(timestamp)
                 .then_some(CodexServiceTier::Fast)
         });
         let Some(service_tier) = service_tier else {
             continue;
         };
         let Some(period) = codex_period_for(
-            key.timestamp,
+            timestamp,
             record.session_id.as_deref(),
             kind,
             timezone.as_ref(),
@@ -490,6 +763,19 @@ fn create_dedupe_shards() -> Vec<Mutex<CodexDedupeMap>> {
         .unwrap_or(1);
     (0..shard_count.max(1))
         .map(|_| Mutex::new(FxHashMap::default()))
+        .collect()
+}
+
+fn collect_dedupe_shards(seen: &CodexDedupeShards) -> CodexDedupeMap {
+    seen.iter()
+        .flat_map(|shard| {
+            shard
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(key, record)| (key.clone(), record.clone()))
+                .collect::<Vec<_>>()
+        })
         .collect()
 }
 
@@ -550,7 +836,7 @@ fn codex_event_key(
     CodexEventKey {
         session_hash,
         session_len,
-        timestamp,
+        timestamp_ms: timestamp.as_millis(),
         model_hash: hash_text(model),
         model_len: model.len(),
         input_tokens: event.input_tokens,
@@ -662,7 +948,7 @@ pub fn filter_events_by_date(
 mod tests {
     use super::*;
 
-    use ccusage_test_support::fs_fixture;
+    use ccusage_test_support::{EnvVarsGuard, Fixture, fs_fixture};
     use serde_json::json;
 
     use crate::{
@@ -734,6 +1020,247 @@ mod tests {
             ),
             None,
         );
+    }
+
+    #[test]
+    fn append_cache_persists_parser_state_for_incremental_updates() {
+        let settings_line = json!({
+            "timestamp": "2026-07-10T22:22:38.959Z",
+            "type": "event_msg",
+            "payload": {
+                "type": "thread_settings_applied",
+                "thread_settings": { "service_tier": "priority" },
+            },
+        })
+        .to_string();
+        let context_line = json!({
+            "timestamp": "2026-07-10T22:22:39.013Z",
+            "type": "turn_context",
+            "payload": { "model": "gpt-test" },
+        })
+        .to_string();
+        let usage_line = |timestamp: &str| {
+            json!({
+                "timestamp": timestamp,
+                "type": "event_msg",
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "last_token_usage": {
+                            "input_tokens": 1,
+                            "cached_input_tokens": 0,
+                            "output_tokens": 0,
+                            "reasoning_output_tokens": 0,
+                            "total_tokens": 1,
+                        },
+                    },
+                },
+            })
+            .to_string()
+        };
+        let first_usage = usage_line("2026-07-10T22:22:47.188Z");
+        let appended_usage = usage_line("2026-07-10T22:23:47.188Z");
+        let initial = format!("{settings_line}\n{context_line}\n{first_usage}\n");
+        let fixture = fs_fixture!({
+            "codex/sessions/session.jsonl": &initial,
+        });
+        let cache = Fixture::new();
+        let _env = EnvVarsGuard::set_many([
+            ("CODEX_HOME", Some(fixture.path("codex").into_os_string())),
+            (
+                "XDG_CACHE_HOME",
+                Some(cache.root().as_os_str().to_os_string()),
+            ),
+        ]);
+        let shared = SharedArgs {
+            json: true,
+            offline: true,
+            timezone: Some("UTC".to_string()),
+            ..SharedArgs::default()
+        };
+
+        let first = load_groups(&shared, AgentReportKind::Daily).unwrap();
+        let cache_dir = cache.path("ccusage/usage-rust");
+        let cache_file = std::fs::read_dir(cache_dir)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let cached_json = std::fs::read_to_string(cache_file).unwrap();
+        assert!(
+            cached_json.contains("\"parser_states\""),
+            "group cache must retain parser state for append-only updates"
+        );
+
+        std::fs::write(
+            fixture.path("codex/sessions/session.jsonl"),
+            format!("{initial}{appended_usage}\n"),
+        )
+        .unwrap();
+        let appended = load_groups(&shared, AgentReportKind::Daily).unwrap();
+
+        assert_eq!(first["2026-07-10"].input_tokens, 1);
+        assert_eq!(appended["2026-07-10"].input_tokens, 2);
+        assert_eq!(
+            appended["2026-07-10"].models["gpt-test"]
+                .recorded_fast_usage
+                .input_tokens,
+            2
+        );
+    }
+
+    #[test]
+    fn append_cache_preserves_a_pending_unknown_tier() {
+        let fixture = fs_fixture!({
+            "codex/sessions/session.jsonl": [
+                json!({
+                    "timestamp": "2026-07-10T22:22:38.959Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "thread_settings_applied",
+                        "thread_settings": { "service_tier": "priority" },
+                    },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": "2026-07-10T22:22:39.013Z",
+                    "type": "turn_context",
+                    "payload": { "model": "gpt-test" },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": "2026-07-10T22:22:47.188Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "token_count",
+                        "info": {
+                            "last_token_usage": {
+                                "input_tokens": 1,
+                                "cached_input_tokens": 0,
+                                "output_tokens": 0,
+                                "total_tokens": 1,
+                            },
+                        },
+                    },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": "2026-07-10T22:23:00.000Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "thread_settings_applied",
+                        "thread_settings": { "service_tier": "flex" },
+                    },
+                })
+                .to_string(),
+            ]
+            .join("\n") + "\n",
+        });
+        let cache = Fixture::new();
+        let _env = EnvVarsGuard::set_many([
+            ("CODEX_HOME", Some(fixture.path("codex").into_os_string())),
+            (
+                "XDG_CACHE_HOME",
+                Some(cache.root().as_os_str().to_os_string()),
+            ),
+        ]);
+        let shared = SharedArgs {
+            json: true,
+            offline: true,
+            timezone: Some("UTC".to_string()),
+            ..SharedArgs::default()
+        };
+
+        load_groups(&shared, AgentReportKind::Daily).unwrap();
+        let appended = [
+            json!({
+                "timestamp": "2026-07-10T22:23:01.000Z",
+                "type": "turn_context",
+                "payload": { "model": "gpt-test" },
+            })
+            .to_string(),
+            json!({
+                "timestamp": "2026-07-10T22:23:02.000Z",
+                "type": "event_msg",
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "last_token_usage": {
+                            "input_tokens": 2,
+                            "cached_input_tokens": 0,
+                            "output_tokens": 0,
+                            "total_tokens": 2,
+                        },
+                    },
+                },
+            })
+            .to_string(),
+        ]
+        .join("\n");
+        let path = fixture.path("codex/sessions/session.jsonl");
+        let mut contents = std::fs::read_to_string(&path).unwrap();
+        contents.push_str(&appended);
+        contents.push('\n');
+        std::fs::write(path, contents).unwrap();
+
+        let groups = load_groups(&shared, AgentReportKind::Daily).unwrap();
+        let usage = &groups["2026-07-10"].models["gpt-test"];
+        assert_eq!(usage.input_tokens, 3);
+        assert_eq!(usage.recorded_fast_usage.input_tokens, 1);
+        assert_eq!(usage.recorded_standard_usage.input_tokens, 0);
+    }
+
+    #[test]
+    fn same_size_rewrite_rebuilds_the_group_cache() {
+        let usage_line = |input_tokens: u64| {
+            json!({
+                "timestamp": "2026-07-09T08:01:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "model": "gpt-5.2",
+                        "last_token_usage": {
+                            "input_tokens": input_tokens,
+                            "cached_input_tokens": 0,
+                            "output_tokens": 10,
+                            "total_tokens": input_tokens + 10,
+                        },
+                    },
+                },
+            })
+            .to_string()
+                + "\n"
+        };
+        let first_line = usage_line(100);
+        let second_line = usage_line(200);
+        assert_eq!(first_line.len(), second_line.len());
+        let fixture = fs_fixture!({
+            "codex/sessions/session.jsonl": &first_line,
+        });
+        let cache = Fixture::new();
+        let _env = EnvVarsGuard::set_many([
+            ("CODEX_HOME", Some(fixture.path("codex").into_os_string())),
+            (
+                "XDG_CACHE_HOME",
+                Some(cache.root().as_os_str().to_os_string()),
+            ),
+        ]);
+        let shared = SharedArgs {
+            json: true,
+            offline: true,
+            timezone: Some("UTC".to_string()),
+            ..SharedArgs::default()
+        };
+
+        let first = load_groups(&shared, AgentReportKind::Daily).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::fs::write(fixture.path("codex/sessions/session.jsonl"), second_line).unwrap();
+        let second = load_groups(&shared, AgentReportKind::Daily).unwrap();
+
+        assert_eq!(first["2026-07-09"].input_tokens, 100);
+        assert_eq!(second["2026-07-09"].input_tokens, 200);
     }
 
     #[test]

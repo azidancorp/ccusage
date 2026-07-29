@@ -1,18 +1,16 @@
 use std::{
     borrow::Cow,
     fs,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Seek, SeekFrom},
     path::Path,
     sync::LazyLock,
 };
 
 use memchr::memmem::Finder;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{
-    CodexRawUsage, CodexServiceTier, CodexTokenUsageEvent, Result, TimestampMs, parse_ts_timestamp,
-};
+use crate::{CodexRawUsage, CodexServiceTier, CodexTokenUsageEvent, Result, TimestampMs};
 
 use super::types::{
     CodexInfo, CodexLogEntry, CodexModelMetadata, CodexPayload, CodexResultFields,
@@ -65,166 +63,64 @@ struct CodexExecTimestamps {
     model: String,
 }
 
-/// Tracks how far a forked session's leading events still match the history it
-/// replayed from its parent.
-enum CodexReplayState<'a> {
-    /// Comparing the child's leading usage against the parent's usage prefix.
-    MatchingParent {
-        prefix: &'a [CodexRawUsage],
-        index: usize,
-    },
-    /// The parent stream could not anchor the replay, so skip the leading burst
-    /// that Codex rewrote to the fork instant. Carries the last skipped event so
-    /// the run can be followed however long it takes to write.
-    SkippingRewrittenBurst(TimestampMs),
-    /// Past the replayed history: every remaining event is the child's own usage.
-    Done,
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(super) struct CodexParserState {
+    pub(super) previous_totals: Option<CodexRawUsage>,
+    pub(super) current_model: Option<String>,
+    pub(super) current_model_is_fallback: bool,
+    pub(super) current_service_tier: Option<CodexServiceTier>,
+    pending_service_tier: Option<PendingCodexServiceTier>,
 }
 
-/// Longest pause tolerated inside a burst of replayed usage.
-///
-/// Codex rewrites a replayed history to the fork instant and writes it in one
-/// go, so the burst is dense while the child's own first turn follows a real
-/// pause. Across the fork logs this was measured against, bursts spanned 10 to
-/// 40ms and the pause that followed ran from 5.8 to 15.3 seconds, so a second
-/// sits two orders of magnitude above the one and well below the other.
-///
-/// Bucketing by the recorded second instead would split any burst written across
-/// a second tick, leaving the remainder counted as the child's own usage.
-const CODEX_REWRITTEN_BURST_PAUSE_MS: i64 = 1_000;
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+enum PendingCodexServiceTier {
+    Standard,
+    Fast,
+    Unknown,
+}
 
-/// Start of the burst of replayed usage at the head of `path`, if it has one.
-///
-/// A session that opens with two usage events written back to back replayed a
-/// history it did not spend; one that pauses between them was recording its own
-/// turns from the start.
-fn detect_rewritten_burst(path: &Path) -> Option<TimestampMs> {
-    let Ok(file) = fs::File::open(path) else {
-        return None;
-    };
-    let mut reader = BufReader::new(file);
-    let mut line = Vec::new();
-    let mut first: Option<TimestampMs> = None;
-
-    loop {
-        line.clear();
-        let Ok(bytes_read) = reader.read_until(b'\n', &mut line) else {
-            return None;
-        };
-        if bytes_read == 0 {
-            return None;
-        }
-        let Some(CodexLineKind::Session) = codex_line_usage_kind(&line) else {
-            continue;
-        };
-        let Ok(value) = serde_json::from_slice::<CodexSessionLogEntry<'_>>(&line) else {
-            continue;
-        };
-        let info = value.payload.as_ref().and_then(|payload| {
-            (value.entry_type.as_deref() == Some("event_msg")
-                && payload.payload_type.as_deref() == Some("token_count"))
-            .then_some(payload.info.as_ref())
-            .flatten()
-        });
-        if info
-            .is_none_or(|info| info.last_token_usage.is_none() && info.total_token_usage.is_none())
-        {
-            continue;
-        }
-        let Some(timestamp) = codex_session_timestamp(value.timestamp.as_ref())
-            .as_deref()
-            .and_then(parse_ts_timestamp)
-        else {
-            continue;
-        };
-        match first {
-            None => first = Some(timestamp),
-            Some(first) => {
-                return (0..=CODEX_REWRITTEN_BURST_PAUSE_MS)
-                    .contains(&(timestamp.as_millis() - first.as_millis()))
-                    .then_some(first);
-            }
+impl PendingCodexServiceTier {
+    const fn resolve(self) -> Option<CodexServiceTier> {
+        match self {
+            Self::Standard => Some(CodexServiceTier::Standard),
+            Self::Fast => Some(CodexServiceTier::Fast),
+            Self::Unknown => None,
         }
     }
 }
 
 /// Visits every usage event in a Codex session log.
-///
-/// `replayed_prefix` carries the usage a forked session copied from its parent so
-/// it is not counted twice: `None` for sessions that are not forks, and an empty
-/// slice for forks whose parent log is unavailable.
 pub(super) fn visit_codex_session_file(
     sessions_dir: &Path,
     path: &Path,
-    replayed_prefix: Option<&[CodexRawUsage]>,
-    mut visit: impl FnMut(CodexTokenUsageEvent) -> Result<()>,
+    visit: impl FnMut(CodexTokenUsageEvent) -> Result<()>,
 ) -> Result<()> {
-    let Ok(file) = fs::File::open(path) else {
-        return Ok(());
+    visit_codex_session_file_from_offset(sessions_dir, path, 0, CodexParserState::default(), visit)
+        .map(|_| ())
+}
+
+pub(super) fn visit_codex_session_file_from_offset(
+    sessions_dir: &Path,
+    path: &Path,
+    offset: u64,
+    mut state: CodexParserState,
+    mut visit: impl FnMut(CodexTokenUsageEvent) -> Result<()>,
+) -> Result<CodexParserState> {
+    let Ok(mut file) = fs::File::open(path) else {
+        return Ok(state);
     };
+    if offset > 0 && file.seek(SeekFrom::Start(offset)).is_err() {
+        return Ok(state);
+    }
     let mut reader = BufReader::with_capacity(128 * 1024, file);
     let mut line = Vec::new();
     let session_id = codex_session_id(sessions_dir, path);
-    let mut previous_totals: Option<CodexRawUsage> = None;
-    let mut current_model: Option<String> = None;
-    let mut current_model_is_fallback = false;
-    let mut current_service_tier = None;
-    let mut pending_service_tier = None;
     let fallback_timestamp = file_modified_timestamp(path);
-    let mut replay = match replayed_prefix {
-        Some(prefix) => CodexReplayState::MatchingParent { prefix, index: 0 },
-        None => CodexReplayState::Done,
-    };
-    let mut visit_filtered = |event: CodexTokenUsageEvent| {
-        // Each arm either returns or advances the state toward `Done`, so this
-        // loop only re-runs to apply the event to the state it switched to.
-        loop {
-            match replay {
-                CodexReplayState::MatchingParent { prefix, index } => {
-                    let usage = CodexRawUsage {
-                        input_tokens: event.input_tokens,
-                        cached_input_tokens: event.cached_input_tokens,
-                        output_tokens: event.output_tokens,
-                        reasoning_output_tokens: event.reasoning_output_tokens,
-                        total_tokens: event.total_tokens,
-                    };
-                    if prefix.get(index) == Some(&usage) {
-                        replay = CodexReplayState::MatchingParent {
-                            prefix,
-                            index: index + 1,
-                        };
-                        return Ok(());
-                    }
-                    // Nothing matched, so the parent stream cannot anchor this
-                    // replay: the log is unavailable, or Codex rewrote the copied
-                    // history. Fall back to the rewritten burst instead.
-                    replay = (index == 0)
-                        .then(|| detect_rewritten_burst(path))
-                        .flatten()
-                        .map_or(
-                            CodexReplayState::Done,
-                            CodexReplayState::SkippingRewrittenBurst,
-                        );
-                }
-                CodexReplayState::SkippingRewrittenBurst(previous) => {
-                    if let Some(timestamp) = parse_ts_timestamp(&event.timestamp)
-                        && (0..=CODEX_REWRITTEN_BURST_PAUSE_MS)
-                            .contains(&(timestamp.as_millis() - previous.as_millis()))
-                    {
-                        replay = CodexReplayState::SkippingRewrittenBurst(timestamp);
-                        return Ok(());
-                    }
-                    replay = CodexReplayState::Done;
-                }
-                CodexReplayState::Done => return visit(event),
-            }
-        }
-    };
 
     loop {
         line.clear();
         let Ok(bytes_read) = reader.read_until(b'\n', &mut line) else {
-            return Ok(());
+            return Ok(state);
         };
         if bytes_read == 0 {
             break;
@@ -240,12 +136,12 @@ pub(super) fn visit_codex_session_file(
                 visit_codex_session_entry(
                     &session_id,
                     value,
-                    &mut previous_totals,
-                    &mut current_model,
-                    &mut current_model_is_fallback,
-                    &mut current_service_tier,
-                    &mut pending_service_tier,
-                    &mut visit_filtered,
+                    &mut state.previous_totals,
+                    &mut state.current_model,
+                    &mut state.current_model_is_fallback,
+                    &mut state.current_service_tier,
+                    &mut state.pending_service_tier,
+                    &mut visit,
                 )?;
             }
             CodexLineKind::Headless => {
@@ -254,25 +150,25 @@ pub(super) fn visit_codex_session_file(
                         &session_id,
                         &value,
                         &fallback_timestamp,
-                        &mut current_model,
-                        &mut current_model_is_fallback,
-                        &mut visit_filtered,
+                        &mut state.current_model,
+                        &mut state.current_model_is_fallback,
+                        &mut visit,
                     )?;
                 } else {
                     add_codex_exec_event_from_value(
                         &session_id,
                         &line,
                         &fallback_timestamp,
-                        &mut current_model,
-                        &mut current_model_is_fallback,
-                        &mut visit_filtered,
+                        &mut state.current_model,
+                        &mut state.current_model_is_fallback,
+                        &mut visit,
                     )?;
                 };
             }
         }
     }
 
-    Ok(())
+    Ok(state)
 }
 
 fn visit_codex_session_entry(
@@ -282,13 +178,13 @@ fn visit_codex_session_entry(
     current_model: &mut Option<String>,
     current_model_is_fallback: &mut bool,
     current_service_tier: &mut Option<CodexServiceTier>,
-    pending_service_tier: &mut Option<Option<CodexServiceTier>>,
+    pending_service_tier: &mut Option<PendingCodexServiceTier>,
     visit: &mut impl FnMut(CodexTokenUsageEvent) -> Result<()>,
 ) -> Result<()> {
     let entry_type = value.entry_type.as_deref();
     if entry_type == Some("turn_context") {
         if let Some(service_tier) = pending_service_tier.take() {
-            *current_service_tier = service_tier;
+            *current_service_tier = service_tier.resolve();
         }
         if let Some(model) = value.payload.as_ref().and_then(codex_model_from_payload) {
             *current_model = Some(model);
@@ -316,7 +212,11 @@ fn visit_codex_session_entry(
             .as_ref()
             .and_then(|settings| settings.service_tier.as_deref())
         {
-            *pending_service_tier = Some(codex_service_tier(recorded));
+            *pending_service_tier = Some(match codex_service_tier(recorded) {
+                Some(CodexServiceTier::Standard) => PendingCodexServiceTier::Standard,
+                Some(CodexServiceTier::Fast) => PendingCodexServiceTier::Fast,
+                None => PendingCodexServiceTier::Unknown,
+            });
         }
         return Ok(());
     }
