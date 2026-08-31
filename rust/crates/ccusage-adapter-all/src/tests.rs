@@ -1,22 +1,25 @@
 use std::{
     ffi::OsString,
+    fs::{File, FileTimes},
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::{
     Align, CodexGroup, CodexModelUsage, ModelBreakdown, PricingMap,
-    cli::{AgentReportKind, CodexSpeed, SharedArgs},
+    cli::{AgentReportKind, CodexSpeed, CostMode, SharedArgs},
     model_aliases::set_model_aliases_for_tests,
 };
-use ccusage_test_support::{EnvVarsGuard, fs_fixture};
+use ccusage_adapter_codex::CodexSourceUsage;
+use ccusage_test_support::{EnvVarsGuard, fs_fixture, zcode::create_fixture};
 
 fn test_agent_rows(agent: &'static str) -> AgentRows {
     AgentRows {
@@ -189,6 +192,87 @@ fn aggregates_daily_agent_rows_by_period() {
 }
 
 #[test]
+fn saturates_unified_daily_and_weekly_reports_for_extreme_counters() {
+    let rows = vec![
+        extreme_all_row("2099-01-02", u64::MAX),
+        extreme_all_row("2099-01-03", 1),
+    ];
+    let daily_rows = aggregate_rows(rows.clone(), AgentReportKind::Daily);
+    let daily_report = report_json_with_options(&daily_rows, AgentReportKind::Daily, false, true);
+    let weekly_rows = aggregate_rows(rows, AgentReportKind::Weekly);
+    let weekly_report =
+        report_json_with_options(&weekly_rows, AgentReportKind::Weekly, false, true);
+
+    for report in [daily_report, weekly_report] {
+        for key in [
+            "inputTokens",
+            "outputTokens",
+            "cacheCreationTokens",
+            "cacheReadTokens",
+            "totalTokens",
+        ] {
+            assert_eq!(report["totals"][key], u64::MAX, "{key}");
+        }
+        assert_eq!(
+            report["totals"]["sourceBreakdowns"][0]["inputTokens"],
+            u64::MAX
+        );
+        assert_eq!(
+            report["totals"]["sourceBreakdowns"][0]["modelBreakdowns"][0]["inputTokens"],
+            u64::MAX
+        );
+    }
+    assert_eq!(weekly_rows[0].model_breakdowns[0].input_tokens, u64::MAX);
+    assert_eq!(weekly_rows[0].model_breakdowns[0].output_tokens, u64::MAX);
+}
+
+fn extreme_all_row(period: &str, tokens: u64) -> AllRow {
+    AllRow {
+        period: period.to_string(),
+        agent: "codex",
+        models_used: vec!["gpt-5".to_string()],
+        input_tokens: tokens,
+        output_tokens: tokens,
+        cache_creation_tokens: tokens,
+        cache_read_tokens: tokens,
+        total_tokens: tokens,
+        total_cost: 0.0,
+        metadata: Some(json!({
+            "sourceBreakdowns": [{
+                "source": "Responses API",
+                "modelsUsed": ["gpt-5"],
+                "inputTokens": tokens,
+                "outputTokens": tokens,
+                "cacheCreationTokens": tokens,
+                "cacheReadTokens": tokens,
+                "reasoningOutputTokens": tokens,
+                "totalTokens": tokens,
+                "totalCost": 0.0,
+                "modelBreakdowns": [{
+                    "modelName": "gpt-5",
+                    "inputTokens": tokens,
+                    "outputTokens": tokens,
+                    "cacheCreationTokens": tokens,
+                    "cacheReadTokens": tokens,
+                    "cost": 0.0
+                }]
+            }]
+        })),
+        metadata_agents: Some(vec!["codex"]),
+        agent_breakdowns: None,
+        model_breakdowns: vec![ModelBreakdown {
+            model_name: "gpt-5".to_string(),
+            input_tokens: tokens,
+            output_tokens: tokens,
+            cache_creation_tokens: tokens,
+            cache_read_tokens: tokens,
+            extra_total_tokens: tokens,
+            ..ModelBreakdown::default()
+        }],
+    }
+}
+
+#[test]
 fn merges_same_agent_daily_rows_into_one_monthly_breakdown() {
     let rows = aggregate_rows(
         vec![
@@ -334,6 +418,132 @@ fn renders_all_report_json_with_period_and_agent_metadata() {
     assert_eq!(report["daily"][0]["agent"], "all");
     assert_eq!(report["daily"][0]["metadata"]["agents"], json!(["codex"]));
     assert_eq!(report["totals"]["totalTokens"], 130);
+}
+
+#[test]
+fn renders_opt_in_codex_source_breakdowns_in_unified_json_and_table_rows() {
+    let model_usage = |input_tokens: u64, output_tokens: u64, total_tokens: u64| CodexModelUsage {
+        input_tokens,
+        output_tokens,
+        total_tokens,
+        ..CodexModelUsage::default()
+    };
+    let cli_usage = CodexSourceUsage {
+        input_tokens: 100,
+        output_tokens: 10,
+        total_tokens: 110,
+        models: std::collections::BTreeMap::from([(
+            "gpt-5".to_string(),
+            model_usage(100, 10, 110),
+        )]),
+        ..CodexSourceUsage::default()
+    };
+    let exec_usage = CodexSourceUsage {
+        input_tokens: 50,
+        output_tokens: 5,
+        total_tokens: 55,
+        models: std::collections::BTreeMap::from([("gpt-5".to_string(), model_usage(50, 5, 55))]),
+        ..CodexSourceUsage::default()
+    };
+    let group = CodexGroup {
+        input_tokens: 150,
+        output_tokens: 15,
+        total_tokens: 165,
+        models: std::collections::BTreeMap::from([(
+            "gpt-5".to_string(),
+            model_usage(150, 15, 165),
+        )]),
+        sources: std::collections::BTreeMap::from([
+            ("CLI".to_string(), cli_usage),
+            ("Exec".to_string(), exec_usage),
+        ]),
+        ..CodexGroup::default()
+    };
+    let row = codex_group_row(
+        "2026-01-02",
+        &group,
+        &PricingMap::default(),
+        CodexSpeed::Standard,
+    );
+    let default = report_json(std::slice::from_ref(&row), AgentReportKind::Daily);
+    let report = report_json_with_options(&[row], AgentReportKind::Daily, false, true);
+
+    assert!(default["daily"][0].get("sourceBreakdowns").is_none());
+    let sources = report["daily"][0]["sourceBreakdowns"].as_array().unwrap();
+    assert_eq!(sources.len(), 2);
+    assert_eq!(sources[0]["source"], "CLI");
+    assert_eq!(sources[1]["source"], "Exec");
+    assert_eq!(
+        sources
+            .iter()
+            .map(|source| source["totalTokens"].as_u64().unwrap())
+            .sum::<u64>(),
+        report["daily"][0]["totalTokens"].as_u64().unwrap()
+    );
+    let monthly_rows = aggregate_rows(
+        vec![
+            codex_group_row(
+                "2026-01-02",
+                &group,
+                &PricingMap::default(),
+                CodexSpeed::Standard,
+            ),
+            codex_group_row(
+                "2026-01-03",
+                &group,
+                &PricingMap::default(),
+                CodexSpeed::Standard,
+            ),
+        ],
+        AgentReportKind::Monthly,
+    );
+    let monthly_report =
+        report_json_with_options(&monthly_rows, AgentReportKind::Monthly, false, true);
+    let monthly_sources = monthly_report["monthly"][0]["sourceBreakdowns"]
+        .as_array()
+        .unwrap();
+    assert_eq!(monthly_sources[0]["totalTokens"], 220);
+    assert_eq!(monthly_sources[1]["totalTokens"], 110);
+    assert_eq!(monthly_report["monthly"][0]["totalTokens"], 330);
+    insta::assert_json_snapshot!(report);
+    insta::assert_debug_snapshot!(source_table_row(&sources[0], false, false));
+}
+
+#[test]
+fn sanitizes_unknown_codex_source_only_in_unified_table_rows() {
+    let source = "future\nclient\u{1b}[31m";
+    let value = json!({
+        "source": source,
+        "modelsUsed": [],
+        "inputTokens": 0,
+        "outputTokens": 0,
+        "cacheCreationTokens": 0,
+        "cacheReadTokens": 0,
+        "totalCost": 0.0,
+    });
+
+    assert_eq!(
+        source_table_row(&value, false, false)[1],
+        r#"- future\nclient\u{1b}[31m"#
+    );
+    let row = AllRow {
+        period: "2026-08-20".to_string(),
+        agent: "codex",
+        models_used: Vec::new(),
+        input_tokens: 0,
+        output_tokens: 0,
+        cache_creation_tokens: 0,
+        cache_read_tokens: 0,
+        total_tokens: 0,
+        total_cost: 0.0,
+        metadata: Some(json!({ "sourceBreakdowns": [value] })),
+        metadata_agents: Some(vec!["codex"]),
+        agent_breakdowns: None,
+        model_breakdowns: Vec::new(),
+    };
+    let report = report_json_with_options(&[row], AgentReportKind::Daily, false, true);
+
+    assert_eq!(report["daily"][0]["sourceBreakdowns"][0]["source"], source);
 }
 
 #[test]
@@ -579,6 +789,160 @@ fn multi_section_codex_fixture_matches_standalone_sections_for_daily_and_session
     assert_daily_family_and_session_sections_match_standalone(&shared);
 }
 
+#[test]
+fn zcode_fixture_reports_daily_monthly_session_json_and_table_snapshots() {
+    let fixture = fs_fixture!({});
+    let _ = fixture.create_dir_all("zcode/cli/db");
+    let db_path = fixture.path("zcode/cli/db/db.sqlite");
+    create_fixture(db_path);
+    let _env = isolated_agent_env(
+        &fixture,
+        "ZCODE_HOME",
+        fixture.path("zcode").into_os_string(),
+    );
+    let mut shared = fixture_shared("20990101", "20990201");
+    shared.mode = CostMode::Calculate;
+
+    let daily = load_rows(AgentReportKind::Daily, &shared).unwrap();
+    let monthly = load_rows(AgentReportKind::Monthly, &shared).unwrap();
+    let session = load_rows(AgentReportKind::Session, &shared).unwrap();
+
+    assert_eq!(daily.detected_agents, vec!["zcode"]);
+    assert_eq!(monthly.detected_agents, vec!["zcode"]);
+    assert_eq!(session.detected_agents, vec!["zcode"]);
+    assert_eq!(daily.rows.len(), 3);
+    assert_eq!(daily.rows[0].period, "2099-01-02");
+    assert_eq!(daily.rows[0].input_tokens, 60);
+    assert_eq!(daily.rows[0].output_tokens, 10);
+    assert_eq!(daily.rows[0].cache_creation_tokens, 15);
+    assert_eq!(daily.rows[0].cache_read_tokens, 25);
+    assert_eq!(daily.rows[0].total_tokens, 110);
+    assert_eq!(daily.rows[0].total_cost, 0.00015549999999999999);
+    assert_eq!(daily.rows[1].period, "2099-01-15");
+    assert_eq!(daily.rows[1].input_tokens, 130);
+    assert_eq!(daily.rows[1].output_tokens, 20);
+    assert_eq!(daily.rows[1].cache_creation_tokens, 30);
+    assert_eq!(daily.rows[1].cache_read_tokens, 40);
+    assert_eq!(daily.rows[1].total_tokens, 220);
+    assert_eq!(daily.rows[1].total_cost, 0.0003224);
+    assert_eq!(daily.rows[2].period, "2099-02-01");
+    assert_eq!(daily.rows[2].input_tokens, 40);
+    assert_eq!(daily.rows[2].output_tokens, 5);
+    assert_eq!(daily.rows[2].cache_creation_tokens, 0);
+    assert_eq!(daily.rows[2].cache_read_tokens, 10);
+    assert_eq!(daily.rows[2].total_tokens, 55);
+    assert_eq!(daily.rows[2].total_cost, 0.0000806);
+    assert_eq!(monthly.rows[0].period, "2099-01");
+    assert_eq!(monthly.rows[0].total_tokens, 330);
+    assert_eq!(monthly.rows[0].total_cost, 0.00047789999999999996);
+    assert_eq!(monthly.rows[1].period, "2099-02");
+    assert_eq!(monthly.rows[1].total_tokens, 55);
+    assert_eq!(monthly.rows[1].total_cost, 0.0000806);
+    assert_eq!(session.rows[0].period, "session-a");
+    assert_eq!(session.rows[0].total_tokens, 330);
+    assert_eq!(session.rows[0].total_cost, 0.00047789999999999996);
+    assert_eq!(session.rows[1].period, "session-b");
+    assert_eq!(session.rows[1].total_tokens, 55);
+    assert_eq!(session.rows[1].total_cost, 0.0000806);
+
+    insta::assert_json_snapshot!(
+        "zcode_fixture_daily_json",
+        report_json(&daily.rows, AgentReportKind::Daily)
+    );
+    insta::assert_json_snapshot!(
+        "zcode_fixture_monthly_json",
+        report_json(&monthly.rows, AgentReportKind::Monthly)
+    );
+    insta::assert_json_snapshot!(
+        "zcode_fixture_session_json",
+        report_json(&session.rows, AgentReportKind::Session)
+    );
+    insta::assert_snapshot!(
+        "zcode_fixture_daily_table",
+        serde_json::to_string_pretty(&table_snapshot(
+            &daily.rows,
+            AgentReportKind::Daily,
+            &daily.detected_agents,
+        ))
+        .unwrap()
+    );
+    insta::assert_snapshot!(
+        "zcode_fixture_monthly_table",
+        serde_json::to_string_pretty(&table_snapshot(
+            &monthly.rows,
+            AgentReportKind::Monthly,
+            &monthly.detected_agents,
+        ))
+        .unwrap()
+    );
+    insta::assert_snapshot!(
+        "zcode_fixture_session_table",
+        serde_json::to_string_pretty(&table_snapshot(
+            &session.rows,
+            AgentReportKind::Session,
+            &session.detected_agents,
+        ))
+        .unwrap()
+    );
+}
+
+#[test]
+fn unified_report_omits_zcode_without_usage_database() {
+    let fixture = fs_fixture!({});
+    let _env = isolated_agent_env(
+        &fixture,
+        "ZCODE_HOME",
+        fixture.path("missing-zcode").into_os_string(),
+    );
+    let shared = fixture_shared("20990101", "20990201");
+
+    let result = load_rows(AgentReportKind::Daily, &shared).unwrap();
+
+    assert!(result.rows.is_empty());
+    assert!(result.detected_agents.is_empty());
+}
+
+#[test]
+fn unified_report_filters_codex_paths_before_loading_historical_rows() {
+    let resumed_usage = codex_usage_line("2026-03-15T08:01:00.000Z", "gpt-5", 1_000);
+    let historical_usage = codex_usage_line("2026-03-15T08:02:00.000Z", "gpt-5", 9_999);
+    let fixture = fs_fixture!({
+        "codex/sessions/2025/01/01/resumed.jsonl": &resumed_usage,
+        "codex/sessions/2025/01/02/historical.jsonl": &historical_usage,
+    });
+    set_file_modified(
+        &fixture.path("codex/sessions/2025/01/01/resumed.jsonl"),
+        "2026-03-15T08:01:00.000Z",
+    );
+    set_file_modified(
+        &fixture.path("codex/sessions/2025/01/02/historical.jsonl"),
+        "2025-01-02T08:01:00.000Z",
+    );
+    let _env = isolated_agent_env(
+        &fixture,
+        "CODEX_HOME",
+        fixture.path("codex").into_os_string(),
+    );
+    let shared = fixture_shared("20260315", "20260315");
+
+    let result = load_rows(AgentReportKind::Daily, &shared).unwrap();
+
+    assert_eq!(result.rows.len(), 1);
+    assert_eq!(result.rows[0].period, "2026-03-15");
+    assert_eq!(result.rows[0].total_tokens, 1_300);
+    assert_eq!(result.detected_agents, vec!["codex"]);
+}
+
+fn set_file_modified(path: &Path, timestamp: &str) {
+    let milliseconds = u64::try_from(parse_ts_timestamp(timestamp).unwrap().as_millis()).unwrap();
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_millis(milliseconds)))
+        .unwrap();
+}
+
 fn fixture_shared(since: &str, until: &str) -> SharedArgs {
     SharedArgs {
         since: Some(since.to_string()),
@@ -588,6 +952,58 @@ fn fixture_shared(since: &str, until: &str) -> SharedArgs {
         single_thread: true,
         ..SharedArgs::default()
     }
+}
+
+fn table_snapshot(
+    rows: &[AllRow],
+    kind: AgentReportKind,
+    detected_agents: &[&'static str],
+) -> Value {
+    let (headers, _) = all_table_columns(kind, false, false, false);
+    let mut rendered_rows = Vec::new();
+    for row in rows {
+        rendered_rows.push(json!({
+            "kind": "row",
+            "cells": all_table_row(row, false, false, false, false),
+        }));
+        if let Some(agent_breakdowns) = row.agent_breakdowns.as_ref() {
+            for breakdown in agent_breakdowns {
+                rendered_rows.push(json!({
+                    "kind": "agent-breakdown",
+                    "cells": all_table_row(breakdown, false, true, false, false),
+                }));
+            }
+        }
+    }
+    let totals = report_json(rows, kind)["totals"].clone();
+    let total_row = AllRow {
+        period: "Total".to_string(),
+        agent: "all",
+        models_used: Vec::new(),
+        input_tokens: totals["inputTokens"].as_u64().unwrap(),
+        output_tokens: totals["outputTokens"].as_u64().unwrap(),
+        cache_creation_tokens: totals["cacheCreationTokens"].as_u64().unwrap(),
+        cache_read_tokens: totals["cacheReadTokens"].as_u64().unwrap(),
+        total_tokens: totals["totalTokens"].as_u64().unwrap(),
+        total_cost: totals["totalCost"].as_f64().unwrap(),
+        metadata: None,
+        metadata_agents: None,
+        agent_breakdowns: None,
+        model_breakdowns: Vec::new(),
+    };
+    let mut total_cells = all_table_row(&total_row, false, false, false, false);
+    total_cells[1].clear();
+    total_cells[2].clear();
+    rendered_rows.push(json!({
+        "kind": "total",
+        "cells": total_cells,
+    }));
+
+    json!({
+        "title": all_report_title(kind, rows, detected_agents),
+        "headers": headers,
+        "rows": rendered_rows,
+    })
 }
 
 fn isolated_agent_env(
@@ -613,6 +1029,8 @@ fn isolated_agent_env(
         "GEMINI_DATA_DIR",
         "KIMI_DATA_DIR",
         "QWEN_DATA_DIR",
+        "GROK_HOME",
+        "ZCODE_HOME",
     ]
     .into_iter()
     .map(|key| (key, None::<OsString>))
@@ -625,6 +1043,37 @@ fn isolated_agent_env(
     vars.push(("XDG_CONFIG_HOME", Some(xdg_config)));
     vars.push((source_key, Some(source_value)));
     EnvVarsGuard::set_many(vars)
+}
+
+fn assert_unified_rows_use_grok_home(kind: AgentReportKind) {
+    let line = r#"{"timestamp":1750000000,"params":{"sessionId":"sess-grok","update":{"sessionUpdate":"turn_completed","usage":{"inputTokens":100,"outputTokens":20,"cachedReadTokens":40,"reasoningTokens":10,"modelUsage":{"grok-4.5-build":{"inputTokens":100,"outputTokens":20,"cachedReadTokens":40,"reasoningTokens":10}}}},"_meta":{"eventId":"evt-grok"}}}"#;
+    let fixture = fs_fixture!({
+        "grok/sessions/proj/sess-grok/updates.jsonl": line,
+    });
+    let _env = isolated_agent_env(&fixture, "GROK_HOME", fixture.path("grok").into_os_string());
+    let shared = fixture_shared("20250615", "20250615");
+
+    let result = loader::load_rows(kind, &shared).unwrap();
+
+    assert_eq!(result.rows.len(), 1);
+    assert_eq!(result.detected_agents, vec!["grok"]);
+    assert_eq!(
+        result.rows[0].metadata_agents,
+        (kind != AgentReportKind::Session).then_some(vec!["grok"])
+    );
+    assert_eq!(result.rows[0].input_tokens, 60);
+    assert_eq!(result.rows[0].cache_read_tokens, 40);
+    assert_eq!(result.rows[0].output_tokens, 20);
+}
+
+#[test]
+fn unified_daily_rows_use_grok_home() {
+    assert_unified_rows_use_grok_home(AgentReportKind::Daily);
+}
+
+#[test]
+fn unified_session_rows_use_grok_home() {
+    assert_unified_rows_use_grok_home(AgentReportKind::Session);
 }
 
 fn assert_daily_family_and_session_sections_match_standalone(shared: &SharedArgs) {
@@ -695,7 +1144,8 @@ fn codex_usage_line(timestamp: &str, model: &str, input_tokens: u64) -> String {
 fn uses_non_cached_codex_input_tokens_in_all_rows() {
     let mut group = CodexGroup {
         input_tokens: 100,
-        cached_input_tokens: 90,
+        cached_input_tokens: 70,
+        cache_creation_tokens: 20,
         output_tokens: 5,
         total_tokens: 105,
         ..CodexGroup::default()
@@ -704,7 +1154,8 @@ fn uses_non_cached_codex_input_tokens_in_all_rows() {
         "gpt-5".to_string(),
         CodexModelUsage {
             input_tokens: 100,
-            cached_input_tokens: 90,
+            cached_input_tokens: 70,
+            cache_creation_tokens: 20,
             output_tokens: 5,
             total_tokens: 105,
             ..CodexModelUsage::default()
@@ -718,7 +1169,8 @@ fn uses_non_cached_codex_input_tokens_in_all_rows() {
     );
 
     assert_eq!(row.input_tokens, 10);
-    assert_eq!(row.cache_read_tokens, 90);
+    assert_eq!(row.cache_creation_tokens, 20);
+    assert_eq!(row.cache_read_tokens, 70);
     assert_eq!(row.total_tokens, 105);
 }
 

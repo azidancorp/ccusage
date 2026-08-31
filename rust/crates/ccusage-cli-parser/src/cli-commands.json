@@ -104,6 +104,14 @@
 			{
 				"name": "openclaw",
 				"description": "Show OpenClaw usage commands"
+			},
+			{
+				"name": "grok",
+				"description": "Show Grok Build CLI usage commands"
+			},
+			{
+				"name": "zcode",
+				"description": "Show ZCode usage commands"
 			}
 		]
 	},
@@ -651,13 +659,13 @@
 			"path": ["antigravity", "daily"],
 			"description": "Show Antigravity usage grouped by date",
 			"usage": "ccusage antigravity daily <OPTIONS>",
-			"options": "agent_options"
+			"options": "agent_period_options"
 		},
 		{
 			"path": ["antigravity", "monthly"],
 			"description": "Show Antigravity usage grouped by month",
 			"usage": "ccusage antigravity monthly <OPTIONS>",
-			"options": "agent_options"
+			"options": "agent_period_options"
 		},
 		{
 			"path": ["antigravity", "session"],
@@ -775,6 +783,80 @@
 			"description": "Show OpenClaw usage grouped by session",
 			"usage": "ccusage openclaw session <OPTIONS>",
 			"options": "openclaw_combined_options"
+		},
+		{
+			"path": ["grok"],
+			"description": "Usage reports for Grok Build CLI.",
+			"usage": "ccusage grok <COMMANDS>",
+			"commands": [
+				{
+					"name": "daily",
+					"description": "Show Grok Build CLI usage grouped by date"
+				},
+				{
+					"name": "monthly",
+					"description": "Show Grok Build CLI usage grouped by month"
+				},
+				{
+					"name": "session",
+					"description": "Show Grok Build CLI usage grouped by session"
+				}
+			]
+		},
+		{
+			"path": ["grok", "daily"],
+			"description": "Show Grok Build CLI usage grouped by date",
+			"usage": "ccusage grok daily <OPTIONS>",
+			"options": "agent_period_options"
+		},
+		{
+			"path": ["grok", "monthly"],
+			"description": "Show Grok Build CLI usage grouped by month",
+			"usage": "ccusage grok monthly <OPTIONS>",
+			"options": "agent_period_options"
+		},
+		{
+			"path": ["grok", "session"],
+			"description": "Show Grok Build CLI usage grouped by session",
+			"usage": "ccusage grok session <OPTIONS>",
+			"options": "agent_options"
+		},
+		{
+			"path": ["zcode"],
+			"description": "Usage reports for ZCode.",
+			"usage": "ccusage zcode <COMMANDS>",
+			"commands": [
+				{
+					"name": "daily",
+					"description": "Show ZCode usage grouped by date"
+				},
+				{
+					"name": "monthly",
+					"description": "Show ZCode usage grouped by month"
+				},
+				{
+					"name": "session",
+					"description": "Show ZCode usage grouped by session"
+				}
+			]
+		},
+		{
+			"path": ["zcode", "daily"],
+			"description": "Show ZCode usage grouped by date",
+			"usage": "ccusage zcode daily <OPTIONS>",
+			"options": "agent_period_options"
+		},
+		{
+			"path": ["zcode", "monthly"],
+			"description": "Show ZCode usage grouped by month",
+			"usage": "ccusage zcode monthly <OPTIONS>",
+			"options": "agent_period_options"
+		},
+		{
+			"path": ["zcode", "session"],
+			"description": "Show ZCode usage grouped by session",
+			"usage": "ccusage zcode session <OPTIONS>",
+			"options": "agent_options"
 		}
 	]
 }

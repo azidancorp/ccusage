@@ -12,10 +12,12 @@ use crate::{
 
 use super::{
     parser::visit_codex_session_file,
+    paths,
     paths::{
         CodexUsageSource, codex_usage_sources, collect_codex_usage_files,
         collect_deduped_codex_usage_files,
     },
+    source::normalize_codex_originator,
 };
 
 pub fn load_codex_events_from_directory(
@@ -28,33 +30,90 @@ pub fn load_codex_events_from_directory(
     Ok(events)
 }
 
-pub fn load_codex_events(shared: &SharedArgs) -> Result<Vec<CodexTokenUsageEvent>> {
+/// Loads Codex usage events and reports whether any source file existed before
+/// date filtering narrowed the files to parse.
+pub fn load_codex_events_with_detection(
+    shared: &SharedArgs,
+) -> Result<(Vec<CodexTokenUsageEvent>, bool)> {
     progress::track_usage_load(progress::UsageLoadAgent("Codex"), shared.json, || {
-        load_codex_events_inner(shared)
+        load_codex_events_from_sources_with_shared(&codex_usage_sources()?, shared)
     })
 }
 
-fn load_codex_events_inner(shared: &SharedArgs) -> Result<Vec<CodexTokenUsageEvent>> {
-    load_codex_events_from_sources(&codex_usage_sources()?, shared.single_thread)
-}
-
+#[cfg(test)]
 fn load_codex_events_from_sources(
     sources: &[CodexUsageSource],
     single_thread: bool,
 ) -> Result<Vec<CodexTokenUsageEvent>> {
+    load_codex_events_from_sources_with_files(sources, single_thread, None)
+        .map(|(events, _)| events)
+}
+
+fn load_codex_events_from_sources_with_shared(
+    sources: &[CodexUsageSource],
+    shared: &SharedArgs,
+) -> Result<(Vec<CodexTokenUsageEvent>, bool)> {
+    load_codex_events_from_sources_with_files(sources, shared.single_thread, Some(shared))
+}
+
+fn load_codex_events_from_sources_with_files(
+    sources: &[CodexUsageSource],
+    single_thread: bool,
+    shared: Option<&SharedArgs>,
+) -> Result<(Vec<CodexTokenUsageEvent>, bool)> {
     if let [source] = sources {
-        return load_codex_events_from_directory(&source.dir, single_thread);
+        if let Some(shared) = shared {
+            return load_codex_events_from_directory_with_shared(&source.dir, shared);
+        }
+        let files = collect_codex_usage_files(&source.dir);
+        let mut events = read_codex_session_files_cached(&source.dir, &files, single_thread);
+        dedupe_codex_events(&mut events);
+        return Ok((events, false));
     }
 
     let groups = collect_deduped_codex_usage_files(sources);
+    let detected_before_filter = groups.iter().any(|group| !group.files.is_empty());
+    let files_by_group = groups
+        .iter()
+        .map(|group| {
+            shared.map_or_else(
+                || group.files.clone(),
+                |shared| paths::filter_codex_usage_files(&group.dir, &group.files, shared),
+            )
+        })
+        .collect::<Vec<_>>();
     let mut events = Vec::new();
-    for group in groups {
-        let mut source_events =
-            read_codex_session_files_cached(&group.dir, &group.files, single_thread);
+    for (group, files) in groups.into_iter().zip(files_by_group) {
+        let mut source_events = read_codex_session_files_cached(&group.dir, &files, single_thread);
         events.append(&mut source_events);
     }
     dedupe_codex_events(&mut events);
-    Ok(events)
+    let detected = if shared.is_some_and(has_date_bounds) {
+        detected_before_filter
+    } else {
+        !events.is_empty()
+    };
+    Ok((events, detected))
+}
+
+fn load_codex_events_from_directory_with_shared(
+    sessions_dir: &Path,
+    shared: &SharedArgs,
+) -> Result<(Vec<CodexTokenUsageEvent>, bool)> {
+    let all_files = collect_codex_usage_files(sessions_dir);
+    let files = paths::filter_codex_usage_files(sessions_dir, &all_files, shared);
+    let mut events = read_codex_session_files_cached(sessions_dir, &files, shared.single_thread);
+    dedupe_codex_events(&mut events);
+    let detected = if has_date_bounds(shared) {
+        !all_files.is_empty()
+    } else {
+        !events.is_empty()
+    };
+    Ok((events, detected))
+}
+
+fn has_date_bounds(shared: &SharedArgs) -> bool {
+    shared.since.is_some() || shared.until.is_some()
 }
 
 fn read_codex_session_files_cached(
@@ -64,7 +123,7 @@ fn read_codex_session_files_cached(
 ) -> Vec<CodexTokenUsageEvent> {
     ccusage_adapter_common::cache::load_file_rows_with_cache(
         "codex",
-        "codex-events-personal-v4",
+        "codex-events-personal-v5",
         files,
         |misses| {
             if single_thread {
@@ -136,9 +195,11 @@ fn dedupe_codex_events(events: &mut Vec<CodexTokenUsageEvent>) {
             event.model.as_deref().map(CompactString::new),
             event.input_tokens,
             event.cached_input_tokens,
+            event.cache_creation_tokens,
             event.output_tokens,
             event.reasoning_output_tokens,
             event.total_tokens,
+            CompactString::new(normalize_codex_originator(event.source.as_deref())),
         );
         if let Some(index) = indexes.get(&key).copied() {
             let retained = &mut deduped[index];
@@ -154,6 +215,8 @@ fn dedupe_codex_events(events: &mut Vec<CodexTokenUsageEvent>) {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     use ccusage_test_support::fs_fixture;
@@ -168,11 +231,13 @@ mod tests {
             model: Some("gpt-5".to_string()),
             input_tokens: 100,
             cached_input_tokens: 10,
+            cache_creation_tokens: 0,
             output_tokens: 50,
             reasoning_output_tokens: 0,
             total_tokens: 150,
             is_fallback_model: false,
             service_tier: None,
+            source: None,
         }
     }
 
@@ -258,6 +323,98 @@ mod tests {
             Some(crate::CodexServiceTier::Standard)
         );
         assert_eq!(events[5].service_tier, Some(crate::CodexServiceTier::Fast));
+    }
+
+    #[test]
+    fn reads_codex_originator_from_top_level_session_metadata() {
+        let token_count = |timestamp: &str| {
+            json!({
+                "timestamp": timestamp,
+                "type": "event_msg",
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "model": "gpt-5",
+                        "last_token_usage": {
+                            "input_tokens": 10,
+                            "output_tokens": 1,
+                            "total_tokens": 11,
+                        },
+                    },
+                },
+            })
+            .to_string()
+        };
+        let session_meta = |originator: Option<&str>| {
+            let mut payload = json!({ "id": "session" });
+            if let Some(originator) = originator {
+                payload["originator"] = json!(originator);
+            }
+            json!({
+                "timestamp": "2026-07-22T00:00:00.000Z",
+                "type": "session_meta",
+                "payload": payload,
+            })
+            .to_string()
+        };
+        let fixture = fs_fixture!({
+            "cli.jsonl": [
+                session_meta(Some("codex-tui")),
+                token_count("2026-07-22T00:00:01.000Z"),
+            ].join("\n"),
+            "exec.jsonl": [
+                session_meta(Some("codex_exec")),
+                token_count("2026-07-22T00:00:02.000Z"),
+            ].join("\n"),
+            "desktop.jsonl": [
+                session_meta(Some("Codex Desktop")),
+                token_count("2026-07-22T00:00:03.000Z"),
+            ].join("\n"),
+            "empty.jsonl": [
+                session_meta(Some("")),
+                token_count("2026-07-22T00:00:04.000Z"),
+            ].join("\n"),
+            "unknown.jsonl": [
+                session_meta(Some("future-client")),
+                token_count("2026-07-22T00:00:05.000Z"),
+            ].join("\n"),
+            "missing.jsonl": token_count("2026-07-22T00:00:06.000Z"),
+            "nested.jsonl": json!({
+                "timestamp": "2026-07-22T00:00:07.000Z",
+                "type": "event_msg",
+                "payload": {
+                    "originator": "nested-content-is-not-metadata",
+                    "type": "token_count",
+                    "info": {
+                        "model": "gpt-5",
+                        "last_token_usage": {
+                            "input_tokens": 10,
+                            "output_tokens": 1,
+                            "total_tokens": 11,
+                        },
+                    },
+                },
+            }).to_string(),
+            "whitespace.jsonl": [
+                r#"{ "timestamp": "2026-07-22T00:00:08.000Z", "type": "session_meta", "payload": { "originator": "codex_exec" } }"#.to_string(),
+                token_count("2026-07-22T00:00:09.000Z"),
+            ].join("\n"),
+        });
+
+        let sources = load_codex_events_from_directory(fixture.root(), true)
+            .unwrap()
+            .into_iter()
+            .map(|event| (event.session_id, event.source))
+            .collect::<BTreeMap<_, _>>();
+
+        assert_eq!(sources["cli"].as_deref(), Some("CLI"));
+        assert_eq!(sources["exec"].as_deref(), Some("Exec"));
+        assert_eq!(sources["desktop"].as_deref(), Some("Desktop App"));
+        assert_eq!(sources["empty"].as_deref(), Some("Uncategorized"));
+        assert_eq!(sources["unknown"].as_deref(), Some("future-client"));
+        assert_eq!(sources["missing"], None);
+        assert_eq!(sources["nested"], None);
+        assert_eq!(sources["whitespace"].as_deref(), Some("Exec"));
     }
 
     /// Codex emits `thread_settings_applied` without a `service_tier` key for
@@ -457,6 +614,90 @@ mod tests {
     }
 
     #[test]
+    fn keeps_cross_originator_duplicates_distinct_across_loading_paths() {
+        let usage = |originator: &str| {
+            [
+                json!({
+                    "timestamp": "2026-01-02T00:00:00.000Z",
+                    "type": "session_meta",
+                    "payload": { "originator": originator },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": "2026-01-02T00:00:01.000Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "token_count",
+                        "info": {
+                            "model": "gpt-5",
+                            "last_token_usage": {
+                                "input_tokens": 100,
+                                "output_tokens": 50,
+                                "total_tokens": 150,
+                            },
+                        },
+                    },
+                })
+                .to_string(),
+            ]
+            .join("\n")
+        };
+        let fixture = fs_fixture!({
+            "sessions/2026/01/02/cli.jsonl": &usage("codex-tui"),
+            "sessions/2026/01/02/exec.jsonl": &usage("codex_exec"),
+        });
+        let sources = [CodexUsageSource::new_for_test(
+            fixture.path("sessions"),
+            fixture.root().to_path_buf(),
+        )];
+        let bounded = SharedArgs {
+            since: Some("20260102".to_string()),
+            until: Some("20260102".to_string()),
+            timezone: Some("UTC".to_string()),
+            ..SharedArgs::default()
+        };
+        let mut loaded = Vec::new();
+        for single_thread in [true, false] {
+            loaded.push(
+                load_codex_events_from_directory(&fixture.path("sessions"), single_thread).unwrap(),
+            );
+            loaded.push(
+                load_codex_events_from_sources_with_shared(
+                    &sources,
+                    &SharedArgs {
+                        single_thread,
+                        ..bounded.clone()
+                    },
+                )
+                .unwrap()
+                .0,
+            );
+        }
+
+        for events in &loaded {
+            assert_eq!(events.len(), 2);
+            assert_eq!(
+                events
+                    .iter()
+                    .map(|event| event.source.as_deref())
+                    .collect::<Vec<_>>(),
+                vec![Some("CLI"), Some("Exec")]
+            );
+            assert_eq!(
+                events.iter().map(|event| event.input_tokens).sum::<u64>(),
+                200
+            );
+            assert_eq!(
+                events.iter().map(|event| event.total_tokens).sum::<u64>(),
+                300
+            );
+        }
+        for pair in loaded.windows(2) {
+            assert_eq!(pair[0], pair[1]);
+        }
+    }
+
+    #[test]
     fn dedupes_copied_branch_history_across_session_files() {
         let parent_history = [
             json!({
@@ -586,17 +827,20 @@ mod tests {
         assert_eq!(events[0].cached_input_tokens, 20);
         assert_eq!(events[0].output_tokens, 30);
         assert_eq!(events[0].total_tokens, 150);
+        assert_eq!(events[0].source.as_deref(), Some("Exec"));
         assert_eq!(events[1].timestamp, "2026-01-02T03:05:05.000Z");
         assert_eq!(events[1].model.as_deref(), Some("gpt-5.2-codex"));
         assert_eq!(events[1].input_tokens, 50);
         assert_eq!(events[1].cached_input_tokens, 5);
         assert_eq!(events[1].output_tokens, 12);
         assert_eq!(events[1].total_tokens, 62);
+        assert_eq!(events[1].source.as_deref(), Some("Exec"));
         assert_eq!(events[2].timestamp, "2026-01-02T03:06:05.000Z");
         assert_eq!(events[2].input_tokens, 9);
         assert_eq!(events[2].output_tokens, 4);
         assert_eq!(events[2].reasoning_output_tokens, 1);
         assert_eq!(events[2].total_tokens, 13);
+        assert_eq!(events[2].source.as_deref(), Some("Exec"));
     }
 
     #[test]
@@ -782,6 +1026,61 @@ mod tests {
         assert_eq!(events[1].cached_input_tokens, 10);
         assert_eq!(events[1].output_tokens, 25);
         assert_eq!(events[1].total_tokens, 125);
+    }
+
+    #[test]
+    fn subtracts_cache_write_usage_from_cumulative_token_totals() {
+        let fixture = fs_fixture!({
+            "session.jsonl": [
+                json!({
+                    "timestamp": "2026-01-02T00:00:01.000Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "token_count",
+                        "info": {
+                            "model": "gpt-5.6-terra",
+                            "total_token_usage": {
+                                "input_tokens": 100,
+                                "cached_input_tokens": 60,
+                                "cache_write_input_tokens": 20,
+                                "output_tokens": 10,
+                                "total_tokens": 110,
+                            },
+                        },
+                    },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": "2026-01-02T00:00:02.000Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "token_count",
+                        "info": {
+                            "model": "gpt-5.6-terra",
+                            "total_token_usage": {
+                                "input_tokens": 200,
+                                "cached_input_tokens": 100,
+                                "cache_write_input_tokens": 50,
+                                "output_tokens": 25,
+                                "total_tokens": 225,
+                            },
+                        },
+                    },
+                })
+                .to_string(),
+            ]
+            .join("\n"),
+        });
+
+        let events = load_codex_events_from_directory(fixture.root(), true).unwrap();
+
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].cache_creation_tokens, 20);
+        assert_eq!(events[1].input_tokens, 100);
+        assert_eq!(events[1].cached_input_tokens, 40);
+        assert_eq!(events[1].cache_creation_tokens, 30);
+        assert_eq!(events[1].output_tokens, 15);
+        assert_eq!(events[1].total_tokens, 115);
     }
 
     #[test]
@@ -1326,13 +1625,14 @@ mod tests {
                     "payload": {
                         "id": "fork-abc",
                         "forked_from_id": "parent-xyz",
+                        "originator": "codex_exec",
                     },
                 })
                 .to_string(),
                 json!({
                     "timestamp": "2026-05-12T08:03:00.000Z",
                     "type": "session_meta",
-                    "payload": {"id": "parent-xyz"},
+                    "payload": {"id": "parent-xyz", "originator": "codex-tui"},
                 })
                 .to_string(),
                 // Replayed parent history: personal totals count every token_count line.
@@ -1436,6 +1736,7 @@ mod tests {
             assert_eq!(fork_events[2].cached_input_tokens, 10);
             assert_eq!(fork_events[2].output_tokens, 20);
             assert_eq!(fork_events[2].total_tokens, 120);
+            assert_eq!(fork_events[2].source.as_deref(), Some("Exec"));
         }
     }
 
@@ -1906,10 +2207,17 @@ mod tests {
             .join("\n"),
         });
 
-        assert_eq!(
-            replay_input_tokens_by_session(fixture.root()),
-            [("self".to_string(), 100), ("self".to_string(), 200)]
-        );
+        for single_thread in [true, false] {
+            let events = load_codex_events_from_directory(fixture.root(), single_thread).unwrap();
+            assert_eq!(
+                events
+                    .iter()
+                    .map(|event| (event.session_id.clone(), event.input_tokens))
+                    .collect::<Vec<_>>(),
+                [("self".to_string(), 100), ("self".to_string(), 200)],
+                "single_thread={single_thread}"
+            );
+        }
     }
 
     #[test]
@@ -2071,6 +2379,7 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].total_tokens, 110);
     }
+
 
     fn replay_metadata(timestamp: &str, id: &str, parent: Option<&str>) -> String {
         json!({

@@ -31,6 +31,10 @@ install:
         toolDir="$(dirname "$tsconfig")"
         (cd "$toolDir" && bun install --frozen-lockfile)
     done
+    # The dev shell re-installs when a lockfile is newer than this stamp. It
+    # cannot compare against node_modules itself, because an install that
+    # changes nothing leaves those directory mtimes untouched.
+    touch node_modules/.install-stamp
 
 # Build every workspace package
 build: ccusage::build docs::build
@@ -84,10 +88,12 @@ update-litellm-pricing:
 
 # Regenerate committed models.dev snapshots from the pinned input
 gen-models-dev-pricing:
-    snapshots="$(nix build .#models-dev-pricing --no-link --print-out-paths)" && cp "$snapshots/models-dev-pricing.json" rust/crates/ccusage-core/src/models-dev-pricing.json && cp "$snapshots/codex-auto-review-fallbacks.json" rust/adapters/codex/src/codex-auto-review-fallbacks.json
+    snapshots="$(nix build .#models-dev-pricing --no-link --print-out-paths)" && cp "$snapshots/models-dev-pricing.json" rust/crates/ccusage-core/src/models-dev-pricing.json && cp "$snapshots/models-dev-catalog-rules.json" rust/crates/ccusage-core/src/models-dev-catalog-rules.json && cp "$snapshots/codex-auto-review-fallbacks.json" rust/adapters/codex/src/codex-auto-review-fallbacks.json
     chmod u+w rust/crates/ccusage-core/src/models-dev-pricing.json
+    chmod u+w rust/crates/ccusage-core/src/models-dev-catalog-rules.json
     chmod u+w rust/adapters/codex/src/codex-auto-review-fallbacks.json
     nix fmt rust/crates/ccusage-core/src/models-dev-pricing.json
+    nix fmt rust/crates/ccusage-core/src/models-dev-catalog-rules.json
     nix fmt rust/adapters/codex/src/codex-auto-review-fallbacks.json
 
 # Update the pinned models.dev input, regenerate its pricing snapshot, and validate

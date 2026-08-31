@@ -8,20 +8,26 @@ need separate entries.
 
 ## Audit Baseline
 
-- Last audited: 2026-07-29.
-- Merged `main` through `c4be7c15` (`v20.0.19`) into `personal` at
-  `6636e677`.
-- The 33 incorporated `main` commits split the Rust workspace into adapter and
-  support crates, add `--last`, fix OpenCode date filtering and Codex derived
-  reasoning totals, update replay handling and pricing snapshots, and revise
-  Nix, CI, and dependency management.
-- The crate split moved every active personal implementation to its new owner.
-  Codex tier changes still take effect at the following `turn_context`
-  (`13289ca5`), and the append-aware grouped cache still retains parser state
-  across appended rows (`1764cb9b`).
-- Upstream replay suppression was intentionally not applied to the resulting
-  tree: `personal` continues to count copied parent history as documented
-  below. No active personal divergence was absorbed or retired by this merge.
+- Last audited: 2026-08-31.
+- Merged `main` through `8841f921` (129 commits past `v20.0.20`) into `personal`.
+- That merge adopted the upstream Antigravity adapter (#1677) that reads real
+  token counts from the local conversation databases. The personal heuristic
+  adapter (proto parsing, 3.8 chars/token, Gemini 3.5 Flash estimates) and the
+  heuristic-era `antigravity-analysis/` scripts were removed; both survive in
+  git history.
+- Upstream Codex changes were integrated under personal semantics: cache-write
+  tokens now count (#1663), date-window file skipping applies before parsing
+  (#1665), and `--by-source` originator breakdowns are available, while the
+  personal policies below still hold — copied parent history is counted, tiers
+  apply at the following `turn_context`, and the pre-v0.144.0 fast windows and
+  2x fast multiplier fallback stay.
+- Upstream independently adopted the recorded-tier split
+  (`recorded_standard_usage` / `recorded_fast_usage`), so tier accounting now
+  shares one implementation.
+- Codex group and per-file cache discriminators were bumped
+  (`codex-groups-personal-v6`, `codex-events-personal-v5`,
+  `policy=personal-replay-tier-and-append-v6`) because parser output gained
+  `cache_creation_tokens` and originator sources.
 - The `backup/personal-*` refs are ancestors of `personal`; they contain no
   additional divergence that needs to be recovered.
 
@@ -126,24 +132,21 @@ Origins: `87597235` and full-date restoration `06d84397`.
 Primary owners: `rust/crates/ccusage-adapter-all/src/report.rs`,
 `rust/crates/ccusage-cli`, and `rust/crates/ccusage-terminal/src/table.rs`.
 
-## Antigravity Heuristic Adapter
+## Antigravity Source
 
-Origins: `1c1cbfd0`, `925413c9`, `6a0db490`, and `51c15779`.
+Origins: personal heuristic `1c1cbfd0`, `925413c9`, `6a0db490`, `51c15779`;
+retired in favor of upstream #1677.
 
-- Keep `ccusage antigravity` and Antigravity rows in unified all-agent reports.
-- Keep Antigravity included when the root report uses `--last`.
-- Read `${ANTIGRAVITY_DATA_DIR:-~/.gemini/antigravity-cli}` conversation
-  databases without modifying them.
-- Preserve the documented heuristic behavior: estimate tokens at 3.8
-  characters per token, reset cached-context assumptions on user messages, and
-  attribute estimates to Gemini 3.5 Flash pricing. These estimates are not
-  official Antigravity token or billing records.
+- Upstream's native adapter reads real token counts from
+  `${ANTIGRAVITY_DATA_DIR:-~/.gemini/antigravity-cli}` conversation databases
+  and is now the only implementation. Keep it and its rows in unified
+  all-agent reports and `--last`.
 - Keep the CLI, configuration schema, help, tests, and user-facing documentation
   for the adapter aligned.
-- Treat `antigravity-analysis/` as historical provenance only. Runtime code and
-  current docs are authoritative; the older integration blueprint is not.
+- The heuristic-era `antigravity-analysis/` scripts and blueprint were removed;
+  they survive in git history alongside the retired adapter.
 
-Primary owner: `rust/adapters/antigravity`.
+Primary owner: `rust/adapters/antigravity` (upstream implementation).
 
 ## Retired or Rejected Divergences
 
@@ -153,6 +156,11 @@ Primary owner: `rust/adapters/antigravity`.
 - Do not replace thread-recorded Codex v0.144.0+ service tiers with a single
   current global config value or extend a historical cutoff beyond the first
   durable tier records.
+- Do not restore the personal heuristic Antigravity adapter. Upstream's native
+  SQLite reader supersedes it (see "Antigravity Source").
+- Do not restore the `replay.rs` parent-prefix suppression machinery. Bounded
+  loading keeps upstream's `filter_codex_usage_files` date-window skipping,
+  which is independent of replay accounting.
 
 ## Merge Audit Checklist
 

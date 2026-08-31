@@ -52,6 +52,10 @@ pub struct CcusageConfig {
     pub kimi: Option<KimiConfig>,
     /// Qwen configuration.
     pub qwen: Option<QwenConfig>,
+    /// Grok Build CLI configuration.
+    pub grok: Option<GrokConfig>,
+    /// ZCode configuration.
+    pub zcode: Option<ZCodeConfig>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -323,6 +327,36 @@ pub struct QwenCommandsConfig {
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct GrokConfig {
+    pub defaults: Option<SharedOptions>,
+    pub commands: Option<GrokCommandsConfig>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GrokCommandsConfig {
+    pub daily: Option<SharedOptions>,
+    pub monthly: Option<SharedOptions>,
+    pub session: Option<SharedOptions>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ZCodeConfig {
+    pub defaults: Option<SharedOptions>,
+    pub commands: Option<ZCodeCommandsConfig>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ZCodeCommandsConfig {
+    pub daily: Option<SharedOptions>,
+    pub monthly: Option<SharedOptions>,
+    pub session: Option<SharedOptions>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct SharedOptions {
     /// Filter from date (YYYY-MM-DD or YYYYMMDD).
     pub since: Option<String>,
@@ -471,6 +505,8 @@ pub struct StatuslineSpecificOptions {
     pub debug: Option<bool>,
     /// Map model identifiers to short display labels.
     pub model_label_aliases: Option<HashMap<String, String>>,
+    /// Runtime pricing overrides keyed by raw model name.
+    pub pricing_overrides: Option<BTreeMap<String, ConfigPricingOverride>>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -480,6 +516,8 @@ pub struct CodexOptions {
     pub shared: SharedOptions,
     /// Codex speed normalization strategy.
     pub speed: Option<ConfigCodexSpeed>,
+    /// Include usage breakdowns by Codex client or originator.
+    pub by_source: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -638,6 +676,7 @@ impl StatuslineSpecificOptions {
             timezone: string_option(map, "timezone"),
             debug: bool_option(map, "debug"),
             model_label_aliases: hashmap_option(map, "modelLabelAliases"),
+            pricing_overrides: pricing_override_map_option(map, "pricingOverrides"),
         }
     }
 }
@@ -647,6 +686,7 @@ impl CodexOptions {
         Self {
             shared: SharedOptions::from_map(map),
             speed: enum_option(map, "speed"),
+            by_source: bool_option(map, "bySource"),
         }
     }
 }
@@ -877,7 +917,11 @@ fn add_schema_defaults(schema: &mut Value) {
             ("debug", json!(false)),
         ],
     );
-    set_definition_defaults(schema, "CodexOptions", &[("speed", json!("auto"))]);
+    set_definition_defaults(
+        schema,
+        "CodexOptions",
+        &[("speed", json!("auto")), ("bySource", json!(false))],
+    );
 }
 
 fn set_definition_defaults(schema: &mut Value, definition: &str, defaults: &[(&str, Value)]) {
@@ -1071,6 +1115,7 @@ mod tests {
                 "noCache",
                 "noOffline",
                 "offline",
+                "pricingOverrides",
                 "refreshInterval",
                 "timezone",
                 "visualBurnRate",
@@ -1079,7 +1124,7 @@ mod tests {
         assert_schema_properties(
             &schema,
             &["codex", "defaults"],
-            &with_keys(&shared, &["speed"]),
+            &with_keys(&shared, &["bySource", "speed"]),
         );
         assert_schema_properties(
             &schema,
@@ -1092,6 +1137,9 @@ mod tests {
             &["openclaw", "defaults"],
             &with_keys(&shared, &["openClawPath"]),
         );
+        assert_schema_properties(&schema, &["grok", "defaults"], &shared);
+        assert_schema_properties(&schema, &["antigravity", "defaults"], &shared);
+        assert_schema_properties(&schema, &["zcode", "defaults"], &shared);
     }
 
     #[test]
@@ -1099,6 +1147,7 @@ mod tests {
         let schema = generated_schema();
 
         assert!(schema_property(&schema, &["codex", "defaults", "speed"]).is_some());
+        assert!(schema_property(&schema, &["codex", "defaults", "bySource"]).is_some());
         assert!(schema_property(&schema, &["opencode", "defaults", "speed"]).is_none());
         assert!(schema_property(&schema, &["amp", "defaults", "speed"]).is_none());
         assert!(schema_property(&schema, &["droid", "defaults", "speed"]).is_none());
@@ -1112,6 +1161,8 @@ mod tests {
         assert!(schema_property(&schema, &["antigravity", "defaults", "openClawPath"]).is_none());
         assert!(schema_property(&schema, &["kimi", "defaults", "openClawPath"]).is_none());
         assert!(schema_property(&schema, &["qwen", "defaults", "openClawPath"]).is_none());
+        assert!(schema_property(&schema, &["grok", "defaults", "grokPath"]).is_none());
+        assert!(schema_property(&schema, &["openclaw", "defaults", "grokPath"]).is_none());
     }
 
     #[test]
@@ -1146,7 +1197,6 @@ mod tests {
             &[
                 "$schema",
                 "amp",
-                "antigravity",
                 "claude",
                 "codebuff",
                 "codex",
@@ -1155,7 +1205,9 @@ mod tests {
                 "defaults",
                 "droid",
                 "gemini",
+                "antigravity",
                 "goose",
+                "grok",
                 "hermes",
                 "kilo",
                 "kimi",
@@ -1163,6 +1215,7 @@ mod tests {
                 "openclaw",
                 "pi",
                 "qwen",
+                "zcode",
             ],
         );
         assert!(
@@ -1370,6 +1423,10 @@ mod tests {
             property_default(&schema, &["codex", "defaults", "speed"]),
             Some(&json!("auto"))
         );
+        assert_eq!(
+            property_default(&schema, &["codex", "defaults", "bySource"]),
+            Some(&json!(false))
+        );
     }
 
     #[test]
@@ -1444,6 +1501,8 @@ mod tests {
             "opencodeWeekly": schema_node(&schema, &["opencode", "commands", "weekly"]),
             "piDefaults": schema_node(&schema, &["pi", "defaults"]),
             "openclawDefaults": schema_node(&schema, &["openclaw", "defaults"]),
+            "grokDefaults": schema_node(&schema, &["grok", "defaults"]),
+            "zcodeDefaults": schema_node(&schema, &["zcode", "defaults"]),
         }));
     }
 

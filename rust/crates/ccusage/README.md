@@ -28,6 +28,7 @@ source in its own `ccusage-adapter-*` crate.
 - `ccusage-adapter-droid`
 - `ccusage-adapter-gemini`
 - `ccusage-adapter-goose`
+- `ccusage-adapter-grok`
 - `ccusage-adapter-hermes`
 - `ccusage-adapter-kilo`
 - `ccusage-adapter-kimi`
@@ -35,6 +36,7 @@ source in its own `ccusage-adapter-*` crate.
 - `ccusage-adapter-opencode`
 - `ccusage-adapter-pi`
 - `ccusage-adapter-qwen`
+- `ccusage-adapter-zcode`
 - `ccusage-cli`
 - `ccusage-cli-parser`
 - `ccusage-config`

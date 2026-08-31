@@ -26,6 +26,7 @@ pub fn has_data() -> bool {
 }
 
 pub fn run(args: AgentCommandArgs) -> Result<()> {
+    let kind = args.kind;
     let shared = args.shared;
     let files = loader::source_files()?;
     let signature = ccusage_adapter_common::cache::create_file_state_signature(
@@ -39,7 +40,7 @@ pub fn run(args: AgentCommandArgs) -> Result<()> {
         "opencode-summaries-v2",
         &signature,
         || {
-            let mut entries = loader::load_entries(&shared)?;
+            let mut entries = loader::load_entries(&shared, kind)?;
             filter_loaded_entries_by_date(&mut entries, &shared);
             summarize_entries(&entries, args.kind)
         },
@@ -54,7 +55,7 @@ pub fn run(args: AgentCommandArgs) -> Result<()> {
     }
     print_usage_table(
         "OpenCode Token Usage Report",
-        first_column(args.kind),
+        first_column(kind),
         &rows,
         &shared,
         false,
