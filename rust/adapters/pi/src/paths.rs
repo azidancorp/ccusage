@@ -16,8 +16,15 @@ pub fn paths(custom_path: Option<&str>) -> Result<Vec<PathBuf>> {
 
     let home =
         crate::home::home_dir().ok_or_else(|| crate::cli_error("home directory is not set"))?;
-    let path = home.join(".pi/agent/sessions");
-    Ok(path.is_dir().then_some(path).into_iter().collect())
+    // Discover both the upstream pi store and the Oh My Pi (omp) fork's store.
+    // omp moved to `~/.omp/agent/sessions`; return whichever exist so neither
+    // source is silently missed.
+    let candidates = [".pi/agent/sessions", ".omp/agent/sessions"];
+    Ok(candidates
+        .iter()
+        .map(|dir| home.join(dir))
+        .filter(|path| path.is_dir())
+        .collect())
 }
 
 pub fn named_store_paths(raw: &str) -> Result<Vec<PathBuf>> {
@@ -49,6 +56,17 @@ fn existing_paths(raw: &str, to_path: impl Fn(&str) -> PathBuf) -> Vec<PathBuf> 
 mod tests {
     use super::*;
     use ccusage_test_support::{EnvVarGuard, fs_fixture};
+
+    #[test]
+    fn default_paths_discover_omp_session_dir() {
+        let fixture = fs_fixture!({});
+        let store = fixture.create_dir_all(".omp/agent/sessions");
+        let _home = EnvVarGuard::set("HOME", fixture.root());
+
+        let paths = paths(None).unwrap();
+
+        assert_eq!(paths, vec![store]);
+    }
 
     #[test]
     fn named_store_path_expands_home_directory() {
