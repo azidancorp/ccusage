@@ -145,8 +145,12 @@ Origins: `ab66e270`, `0607acdb`, and `1336a2b6`.
   streams are separate usage, while duplicates within one stream are not.
 - Resolve the configured display model in this order: `KIMI_MODEL_NAME`,
   `config.toml`, legacy `config.json`, then the `kimi-for-coding` fallback.
-- Preserve configured display slugs while mapping `kimi-for-coding` variants to
-  the timestamp-appropriate K2.5 or K2.6 pricing candidate.
+- Map the K3 coding slugs (`k3`, `k3-256k`, `kimi-code/k3`, `kimi-code/k3-256k`)
+  to the base `moonshot/kimi-k3` pricing candidate ($3 per million input, $15
+  per million output, $0.30 per million cache-read; flat rate across context
+  windows, so the 256k variant shares the base rate). Without this, bare
+  `k3-256k` priced to zero and bare `k3` fuzzy-matched the pricier
+  `kimi-k3-fast` variant.
 
 Primary owners: `rust/adapters/kimi/src/{paths,parser,loader}.rs`.
 

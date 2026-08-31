@@ -512,6 +512,14 @@ fn model_candidates(entry: &KimiUsageEntry) -> Vec<String> {
     if is_kimi_for_coding_migrating_slug(&entry.model) {
         candidates.push(kimi_for_coding_pricing_model(entry.timestamp).to_string());
     }
+    if is_kimi_k3_slug(&entry.model) {
+        // K3 pricing lives under the base `moonshot/kimi-k3` id; the kimi-code
+        // slugs (`k3`, `k3-256k`, `kimi-code/k3*`) name the same model at
+        // different context windows and share its flat rate. Pushing the priced
+        // id before the raw candidates stops the fuzzy scan from wrongly
+        // matching the pricier `kimi-k3-fast` variant (or nothing at all).
+        candidates.push("moonshot/kimi-k3".to_string());
+    }
     candidates.extend([
         format!("{DEFAULT_PROVIDER}/{}", entry.model),
         format!("kimi/{}", entry.model),
@@ -526,6 +534,13 @@ fn is_kimi_for_coding_migrating_slug(model: &str) -> bool {
     matches!(
         model.trim().to_ascii_lowercase().as_str(),
         "kimi-for-coding" | "kimi-code/kimi-for-coding"
+    )
+}
+
+fn is_kimi_k3_slug(model: &str) -> bool {
+    matches!(
+        model.trim().to_ascii_lowercase().as_str(),
+        "k3" | "k3-256k" | "kimi-code/k3" | "kimi-code/k3-256k"
     )
 }
 
@@ -626,6 +641,41 @@ mod tests {
         assert_eq!(loaded.data.message.model.as_deref(), Some(DEFAULT_MODEL));
     }
 
+    #[test]
+    fn prices_k3_and_k3_256k_at_the_base_kimi_k3_rate() {
+        let pricing = PricingMap::load_embedded();
+        let usage = TokenUsageRaw {
+            input_tokens: 100,
+            output_tokens: 50,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 10,
+            speed: None,
+            cache_creation: None,
+        };
+        let now = TimestampMs::from_millis(1_789_000_000_000);
+        for slug in ["k3", "k3-256k", "kimi-code/k3", "kimi-code/k3-256k"] {
+            let entry = KimiUsageEntry {
+                timestamp: now,
+                timestamp_text: "2026-08-31T12:00:00.000Z".to_string(),
+                session_id: "session-a".to_string(),
+                stream_id: MAIN_STREAM_ID.to_string(),
+                model: slug.to_string(),
+                message_id: Some("msg-k3".to_string()),
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                cache_creation_tokens: usage.cache_creation_input_tokens,
+                cache_read_tokens: usage.cache_read_input_tokens,
+                extra_total_tokens: 0,
+            };
+            let cost = calculate_kimi_cost(&entry, CostMode::Calculate, &pricing, usage);
+            // moonshot/kimi-k3: $3/M input, $15/M output, $0.30/M cache read;
+            // 100*3e-6 + 50*15e-6 + 10*0.3e-6 = 0.001053
+            assert!(
+                (cost - 0.001053).abs() < 1e-12,
+                "{slug} should price at the base kimi-k3 rate, got {cost}"
+            );
+        }
+    }
     #[test]
     fn reads_config_toml_display_slug() {
         let fixture = fs_fixture!({
