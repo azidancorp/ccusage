@@ -100,8 +100,36 @@ Origins: `2a37bfce` and GLM-5.2 context correction `103f5ad6`.
   when OpenCode stored a zero or omitted cost. Explicit calculate mode may use
   embedded pricing.
 
-Primary owners: `rust/crates/ccusage-core/src/pricing.rs` and
-`rust/adapters/opencode/src/{loader,parser,report}.rs`.
+## Singularity (DeepSeek V4 Flash 0731) Pricing
+
+Origins: personal config `~/.claude/ccusage.json` (2026-08-31); analytic
+basis only — no `pricing.rs` change (see note below).
+
+- Price `deepseek-ai/DeepSeek-V4-Flash-0731` (Singularity API, omp pi-agent
+  source) at DeepSeek V4 Flash PEAK rates in ccusage via a `pricingOverrides`
+  entry (per 1M tokens): input $0.44, output $1.32, cached-input $0.014, and
+  no cache-create/storage charge.
+- This is deliberate conservative accounting: Singularity publishes a flat
+  rate card ($0.20 input / $0.50 output / $0.007 cached) without peak/off-peak
+  tiers, and ccusage cannot distinguish peak vs off-peak for a reseller, so we
+  assume peak to avoid under-counting cost. 
+- The override lives in `~/.claude/ccusage.json` under
+  `defaults.pricingOverrides["[pi] deepseek-ai/DeepSeek-V4-Flash-0731"]`
+  (per-token: inputCostPerToken 0.00000044, outputCostPerToken 0.00000132,
+  cacheReadInputTokenCost 0.000000014), not embedded in `pricing.rs`. Config
+  `mode` must be `calculate` (not `auto`) because omp writes `usage.cost.total
+  = 0` into session JSONL (its `models.yml` was all-zeros), and `auto` mode
+  trusts a present-but-zero source cost and never falls back to derived
+  pricing. `calculate` always derives from tokens and so honors the override.
+- Keep `~/.omp/agent/models.yml` at Singularity's real flat rates
+  (`input: 0.200, output: 0.500, cacheRead: 0.007, cacheWrite: 0`) so future
+  omp sessions embed a sane non-zero cost; backup at
+  `~/.omp/agent/models.yml.bak`. Existing session files retain stale zero cost.
+- Add/update tests or an embedded `put_builtin_entry` in `pricing.rs` only if
+  this should apply to users other than this machine's operator.
+
+Primary owner: operator config `~/.claude/ccusage.json`; would-be source
+owner `rust/crates/ccusage-core/src/pricing.rs` if it is ever embedded.
 
 ## Kimi Source Fidelity
 
