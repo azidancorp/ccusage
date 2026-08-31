@@ -12,10 +12,20 @@ pub enum Align {
     Right,
 }
 
+enum TableRow {
+    /// A content row. `attached` rows render directly under the previous row
+    /// without a horizontal rule, so related rows read as one block.
+    Cells {
+        cells: Vec<String>,
+        attached: bool,
+    },
+    Separator,
+}
+
 pub struct SimpleTable {
     headers: Vec<String>,
     aligns: Vec<Align>,
-    rows: Vec<Option<Vec<String>>>,
+    rows: Vec<TableRow>,
     style: TerminalStyle,
     terminal_width: usize,
     compact_dates: bool,
@@ -44,11 +54,23 @@ impl SimpleTable {
     }
 
     pub fn push(&mut self, row: Vec<String>) {
-        self.rows.push(Some(row));
+        self.rows.push(TableRow::Cells {
+            cells: row,
+            attached: false,
+        });
+    }
+
+    /// Push a row that shares a block with the row above it, omitting the
+    /// horizontal rule between them.
+    pub fn push_attached(&mut self, row: Vec<String>) {
+        self.rows.push(TableRow::Cells {
+            cells: row,
+            attached: true,
+        });
     }
 
     pub fn separator(&mut self) {
-        self.rows.push(None);
+        self.rows.push(TableRow::Separator);
     }
 
     pub fn column_count(&self) -> usize {
@@ -78,18 +100,19 @@ impl SimpleTable {
         lines.push(border('├', '┼', '┤', &widths));
         for (row_index, row) in self.rows.iter().enumerate() {
             match row {
-                Some(row) => {
-                    let row = self.compact_date_row(row, &widths);
-                    for physical_row in expand_multiline_row(&row, self.headers.len(), &widths) {
+                TableRow::Cells { cells, .. } => {
+                    let cells = self.compact_date_row(cells, &widths);
+                    for physical_row in expand_multiline_row(&cells, self.headers.len(), &widths) {
                         lines.push(table_line(&physical_row, &self.aligns, &widths));
                     }
                 }
-                None => lines.push(border('├', '┼', '┤', &widths)),
+                TableRow::Separator => lines.push(border('├', '┼', '┤', &widths)),
             }
-            if row.is_some()
-                && row_index + 1 < self.rows.len()
-                && !matches!(self.rows.get(row_index + 1), Some(None))
-            {
+            let next_starts_new_block = match self.rows.get(row_index + 1) {
+                Some(TableRow::Cells { attached, .. }) => !attached,
+                Some(TableRow::Separator) | None => false,
+            };
+            if matches!(row, TableRow::Cells { .. }) && next_starts_new_block {
                 lines.push(border('├', '┼', '┤', &widths));
             }
         }
@@ -104,7 +127,10 @@ impl SimpleTable {
             .map(|header| visible_width_max_line(header))
             .collect::<Vec<_>>();
         let mut content_widths = content_widths;
-        for row in self.rows.iter().flatten() {
+        for row in self.rows.iter().filter_map(|row| match row {
+            TableRow::Cells { cells, .. } => Some(cells),
+            TableRow::Separator => None,
+        }) {
             for (index, cell) in row.iter().enumerate() {
                 let cell_width = visible_width_max_line(cell);
                 if let Some(width) = content_widths.get_mut(index) {
@@ -480,6 +506,58 @@ mod tests {
             "1,234".to_string(),
             "56".to_string(),
             "$0.42".to_string(),
+        ]);
+
+        insta::assert_snapshot!(table.render_lines().join("\n"));
+    }
+
+    #[test]
+    fn snapshots_attached_rows_sharing_a_block_with_their_parent_row() {
+        let mut table = SimpleTable::new(
+            vec!["Date", "Agent", "Input", "Cost (USD)"],
+            vec![Align::Left, Align::Left, Align::Right, Align::Right],
+            TerminalStyle {
+                no_color: true,
+                ..TerminalStyle::default()
+            },
+        )
+        .with_terminal_width(120);
+        table.push(vec![
+            "2026-05-18".to_string(),
+            "All".to_string(),
+            "1,234".to_string(),
+            "$0.42".to_string(),
+        ]);
+        table.push_attached(vec![
+            String::new(),
+            "- Codex".to_string(),
+            "1,200".to_string(),
+            "$0.40".to_string(),
+        ]);
+        table.push_attached(vec![
+            String::new(),
+            "- OpenCode".to_string(),
+            "34".to_string(),
+            "$0.02".to_string(),
+        ]);
+        table.push(vec![
+            "2026-05-19".to_string(),
+            "All".to_string(),
+            "56".to_string(),
+            "$0.01".to_string(),
+        ]);
+        table.push_attached(vec![
+            String::new(),
+            "- Codex".to_string(),
+            "56".to_string(),
+            "$0.01".to_string(),
+        ]);
+        table.separator();
+        table.push(vec![
+            "Total".to_string(),
+            String::new(),
+            "1,290".to_string(),
+            "$0.43".to_string(),
         ]);
 
         insta::assert_snapshot!(table.render_lines().join("\n"));

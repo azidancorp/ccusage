@@ -225,7 +225,7 @@ pub(super) fn print_table(
         ));
         if let Some(agent_breakdowns) = row.agent_breakdowns.as_ref() {
             for breakdown in agent_breakdowns {
-                table.push(all_table_row(
+                table.push_attached(all_table_row(
                     breakdown,
                     compact,
                     true,
@@ -508,7 +508,7 @@ fn push_model_breakdown_rows(
             if shared.no_cost {
                 row.pop();
             }
-            table.push(row);
+            table.push_attached(row);
         } else {
             let mut row = vec![
                 String::new(),
@@ -526,7 +526,7 @@ fn push_model_breakdown_rows(
             if shared.no_cost {
                 row.pop();
             }
-            table.push(row);
+            table.push_attached(row);
         }
     }
 }
