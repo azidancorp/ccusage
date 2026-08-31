@@ -89,11 +89,14 @@ Origins: `bdd51021` and `0b90dd79`.
 
 Origins: `2a37bfce` and GLM-5.2 context correction `103f5ad6`.
 
-- Keep explicit embedded Z.ai pricing for `glm-5.2`: $1.40 per million input
+- GLM-5.2 is retired from use (fully superseded by GLM-5.3): its hardcoded
+  `put_builtin_entry`/context-limit in `pricing.rs` was removed. Bare
+  `glm-5.2` still prices via the embedded models.dev snapshot at the
+  historical rate it carried when in use ($1.40 per million input, $4.40 per
+  million output, no cache-create, 1,000,000-token context).
+- Keep explicit embedded Z.ai pricing for `glm-5.1`: $1.40 per million input
   tokens, $0.26 per million cached-input tokens, $4.40 per million output
-  tokens, and no cache-create/storage charge.
-- Keep the GLM-5.2 context limit at 1,000,000 tokens. GLM-5.1 currently shares
-  the same token rates but retains its 200,000-token context limit.
+  tokens, no cache-create/storage charge, and a 200,000-token context limit.
 - Include `opencode.db-wal` in source signatures so SQLite WAL writes invalidate
   cached reports even when `opencode.db` itself is unchanged.
 - Keep OpenCode `Display`/`--no-cost` behavior from calculating a derived cost
