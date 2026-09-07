@@ -19,7 +19,6 @@ use crate::{
     week_start,
 };
 
-use super::source::normalize_codex_originator;
 use super::{parser, paths};
 
 use ccusage_adapter_common::cache::FileState;
@@ -29,7 +28,6 @@ const CODEX_GROUPS_POLICY: &str = "personal-replay-tier-and-append-v6";
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
 struct CodexEventKey {
-    source: CompactString,
     session_hash: u64,
     session_len: usize,
     timestamp_ms: i64,
@@ -47,7 +45,6 @@ struct CodexEventKey {
 struct CodexDedupeRecord {
     service_tier: Option<CodexServiceTier>,
     model: CompactString,
-    source: CompactString,
     session_id: Option<CompactString>,
 }
 
@@ -656,23 +653,6 @@ fn accumulate_codex_event_into_group(
         timestamp,
         record_service_tier,
     );
-
-    let source = normalize_codex_originator(event.source.as_deref());
-    let source_usage = group.sources.entry(source).or_default();
-    source_usage.input_tokens += event.input_tokens;
-    source_usage.cached_input_tokens += event.cached_input_tokens;
-    source_usage.cache_creation_tokens += event.cache_creation_tokens;
-    source_usage.output_tokens += event.output_tokens;
-    source_usage.reasoning_output_tokens += event.reasoning_output_tokens;
-    source_usage.total_tokens += event.total_tokens;
-    let source_model_usage = source_usage.models.entry(model.to_string()).or_default();
-    accumulate_codex_event_into_model_usage(
-        source_model_usage,
-        event,
-        model,
-        timestamp,
-        record_service_tier,
-    );
 }
 
 fn accumulate_codex_event_into_model_usage(
@@ -864,21 +844,6 @@ fn apply_recorded_usage_entries<'a>(
             service_tier,
             usage,
         );
-
-        let Some(source_usage) = group
-            .sources
-            .get_mut(record.source.as_str())
-            .and_then(|source| source.models.get_mut(record.model.as_str()))
-        else {
-            continue;
-        };
-        merge_recorded_codex_usage(
-            source_usage,
-            record.model.as_str(),
-            crate::TimestampMs::from_millis(key.timestamp_ms),
-            service_tier,
-            usage,
-        );
     }
 }
 
@@ -940,7 +905,6 @@ fn insert_dedupe_record(
         CodexDedupeRecord {
             service_tier: event.service_tier,
             model: CompactString::new(model),
-            source: CompactString::new(normalize_codex_originator(event.source.as_deref())),
             session_id: (kind == AgentReportKind::Session)
                 .then(|| CompactString::new(&event.session_id)),
         },
@@ -960,7 +924,6 @@ fn codex_event_key(
         (0, 0)
     };
     CodexEventKey {
-        source: CompactString::new(normalize_codex_originator(event.source.as_deref())),
         session_hash,
         session_len,
         timestamp_ms: timestamp.as_millis(),
@@ -1001,19 +964,6 @@ fn merge_groups(target: &mut BTreeMap<String, CodexGroup>, source: BTreeMap<Stri
         for (model, usage) in group.models {
             let target_usage = target_group.models.entry(model).or_default();
             merge_codex_model_usage(target_usage, usage);
-        }
-        for (source, source_usage) in group.sources {
-            let target_source = target_group.sources.entry(source).or_default();
-            target_source.input_tokens += source_usage.input_tokens;
-            target_source.cached_input_tokens += source_usage.cached_input_tokens;
-            target_source.cache_creation_tokens += source_usage.cache_creation_tokens;
-            target_source.output_tokens += source_usage.output_tokens;
-            target_source.reasoning_output_tokens += source_usage.reasoning_output_tokens;
-            target_source.total_tokens += source_usage.total_tokens;
-            for (model, usage) in source_usage.models {
-                let target_usage = target_source.models.entry(model).or_default();
-                merge_codex_model_usage(target_usage, usage);
-            }
         }
     }
 }
@@ -1153,7 +1103,6 @@ mod tests {
             total_tokens: 1_000_000,
             is_fallback_model: false,
             service_tier: None,
-            source: None,
         };
         let groups = aggregate_events(
             &[event("gpt-5"), event("deepseek-v4-flash")],
@@ -1266,12 +1215,17 @@ mod tests {
 
         let first = load_groups(&shared, AgentReportKind::Daily).unwrap();
         let cache_dir = cache.path("ccusage/usage-rust");
+        // The directory also holds the per-file events cache, so pick the
+        // grouped entry by name instead of taking whichever comes first.
         let cache_file = std::fs::read_dir(cache_dir)
             .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("codex-Daily-"))
+            })
+            .expect("grouped codex cache entry");
         let cached_json = std::fs::read_to_string(cache_file).unwrap();
         assert!(
             cached_json.contains("\"parser_states\""),
@@ -1674,82 +1628,6 @@ mod tests {
             }
         }
         assert!(costs.windows(2).all(|pair| pair[0] == pair[1]));
-    }
-
-    #[test]
-    fn keeps_cross_originator_duplicates_distinct_across_grouping_paths() {
-        let rollout = |originator: &str| {
-            [
-                json!({
-                    "timestamp": "2026-01-02T00:00:00.000Z",
-                    "type": "session_meta",
-                    "payload": { "originator": originator },
-                })
-                .to_string(),
-                json!({
-                    "timestamp": "2026-01-02T00:00:01.000Z",
-                    "type": "event_msg",
-                    "payload": {
-                        "type": "token_count",
-                        "info": {
-                            "model": "gpt-5",
-                            "last_token_usage": {
-                                "input_tokens": 100,
-                                "output_tokens": 50,
-                                "total_tokens": 150,
-                            },
-                        },
-                    },
-                })
-                .to_string(),
-            ]
-            .join("\n")
-        };
-        let fixture = fs_fixture!({
-            "sessions/2026/01/02/cli.jsonl": &rollout("codex-tui"),
-            "sessions/2026/01/02/exec.jsonl": &rollout("codex_exec"),
-        });
-        let mut observed = Vec::new();
-        for bounded in [false, true] {
-            for single_thread in [true, false] {
-                let shared = SharedArgs {
-                    single_thread,
-                    timezone: Some("UTC".to_string()),
-                    since: bounded.then(|| "20260102".to_string()),
-                    until: bounded.then(|| "20260102".to_string()),
-                    ..SharedArgs::default()
-                };
-                let groups = load_groups_from_directory(
-                    &fixture.path("sessions"),
-                    &shared,
-                    AgentReportKind::Daily,
-                )
-                .unwrap();
-                let group = groups.get("2026-01-02").unwrap();
-                assert_eq!(group.input_tokens, 200);
-                assert_eq!(group.total_tokens, 300);
-                assert_eq!(
-                    group
-                        .sources
-                        .iter()
-                        .map(|(source, usage)| (source.clone(), usage.input_tokens))
-                        .collect::<Vec<_>>(),
-                    vec![("CLI".to_string(), 100), ("Exec".to_string(), 100)]
-                );
-                observed.push((
-                    group.input_tokens,
-                    group.total_tokens,
-                    group
-                        .sources
-                        .iter()
-                        .map(|(source, usage)| (source.clone(), usage.input_tokens))
-                        .collect::<Vec<_>>(),
-                ));
-            }
-        }
-        for pair in observed.windows(2) {
-            assert_eq!(pair[0], pair[1]);
-        }
     }
 
     #[test]

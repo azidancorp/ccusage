@@ -12,7 +12,6 @@ use serde_json::Value;
 
 use crate::{CodexRawUsage, CodexServiceTier, CodexTokenUsageEvent, Result, TimestampMs};
 
-use super::source::normalize_codex_originator;
 use super::types::{
     CodexInfo, CodexLogEntry, CodexModelMetadata, CodexPayload, CodexResultFields,
     CodexSessionLogEntry, CodexTimestamp,
@@ -26,10 +25,6 @@ static TOKEN_COUNT_TYPE_FINDER: LazyLock<Finder<'static>> =
     LazyLock::new(|| Finder::new(br#""type":"token_count""#));
 static THREAD_SETTINGS_APPLIED_TYPE_FINDER: LazyLock<Finder<'static>> =
     LazyLock::new(|| Finder::new(br#""type":"thread_settings_applied""#));
-static SESSION_META_TYPE_FINDER: LazyLock<Finder<'static>> =
-    LazyLock::new(|| Finder::new(br#""type":"session_meta""#));
-static SESSION_META_VALUE_FINDER: LazyLock<Finder<'static>> =
-    LazyLock::new(|| Finder::new(b"session_meta"));
 static THREAD_SETTINGS_APPLIED_FINDER: LazyLock<Finder<'static>> =
     LazyLock::new(|| Finder::new(b"thread_settings_applied"));
 static COMPACT_TYPE_FIELD_FINDER: LazyLock<Finder<'static>> =
@@ -74,7 +69,6 @@ pub(super) struct CodexParserState {
     pub(super) current_model: Option<String>,
     pub(super) current_model_is_fallback: bool,
     pub(super) current_service_tier: Option<CodexServiceTier>,
-    pub(super) current_source: Option<String>,
     pending_service_tier: Option<PendingCodexServiceTier>,
 }
 
@@ -147,8 +141,8 @@ pub(super) fn visit_codex_session_file_from_offset(
                         &session_id,
                         &value,
                         &fallback_timestamp,
-                        &mut state,
-                        Some("Exec"),
+                        &mut state.current_model,
+                        &mut state.current_model_is_fallback,
                         &mut visit,
                     )?;
                 } else {
@@ -156,8 +150,8 @@ pub(super) fn visit_codex_session_file_from_offset(
                         &session_id,
                         &line,
                         &fallback_timestamp,
-                        &mut state,
-                        Some("Exec"),
+                        &mut state.current_model,
+                        &mut state.current_model_is_fallback,
                         &mut visit,
                     )?;
                 };
@@ -175,17 +169,6 @@ fn visit_codex_session_entry(
     visit: &mut impl FnMut(CodexTokenUsageEvent) -> Result<()>,
 ) -> Result<()> {
     let entry_type = value.entry_type.as_deref();
-    if entry_type == Some("session_meta") {
-        if state.current_source.is_none() {
-            state.current_source = Some(normalize_codex_originator(
-                value
-                    .payload
-                    .as_ref()
-                    .and_then(|payload| payload.originator.as_deref()),
-            ));
-        }
-        return Ok(());
-    }
     if entry_type == Some("turn_context") {
         if let Some(service_tier) = state.pending_service_tier.take() {
             state.current_service_tier = service_tier.resolve();
@@ -276,7 +259,6 @@ fn visit_codex_session_entry(
         total_tokens: raw_usage.total_tokens,
         is_fallback_model,
         service_tier: state.current_service_tier,
-        source: state.current_source.clone(),
     })
 }
 
@@ -284,8 +266,8 @@ fn add_codex_exec_event(
     session_id: &str,
     value: &CodexLogEntry<'_>,
     fallback_timestamp: &str,
-    state: &mut CodexParserState,
-    source: Option<&str>,
+    current_model: &mut Option<String>,
+    current_model_is_fallback: &mut bool,
     visit: &mut impl FnMut(CodexTokenUsageEvent) -> Result<()>,
 ) -> Result<()> {
     let Some(raw_usage) = normalize_headless_codex_usage(value) else {
@@ -302,8 +284,8 @@ fn add_codex_exec_event(
         raw_usage,
         parsed_model,
         timestamps,
-        state,
-        source,
+        current_model,
+        current_model_is_fallback,
         visit,
     )
 }
@@ -312,8 +294,8 @@ fn add_codex_exec_event_from_value(
     session_id: &str,
     line: &[u8],
     fallback_timestamp: &str,
-    state: &mut CodexParserState,
-    source: Option<&str>,
+    current_model: &mut Option<String>,
+    current_model_is_fallback: &mut bool,
     visit: &mut impl FnMut(CodexTokenUsageEvent) -> Result<()>,
 ) -> Result<()> {
     let Ok(value) = serde_json::from_slice::<Value>(line) else {
@@ -334,8 +316,8 @@ fn add_codex_exec_event_from_value(
         raw_usage,
         parsed_model,
         timestamps,
-        state,
-        source,
+        current_model,
+        current_model_is_fallback,
         visit,
     )
 }
@@ -345,16 +327,16 @@ fn visit_codex_exec_usage_event(
     raw_usage: CodexRawUsage,
     parsed_model: Option<String>,
     timestamps: CodexExecTimestamps,
-    state: &mut CodexParserState,
-    source: Option<&str>,
+    current_model: &mut Option<String>,
+    current_model_is_fallback: &mut bool,
     visit: &mut impl FnMut(CodexTokenUsageEvent) -> Result<()>,
 ) -> Result<()> {
     let raw_usage = normalize_codex_raw_usage(raw_usage);
     let (model, is_fallback_model) = resolve_codex_usage_model(
         parsed_model,
         &timestamps.model,
-        &mut state.current_model,
-        &mut state.current_model_is_fallback,
+        current_model,
+        current_model_is_fallback,
     );
     visit(CodexTokenUsageEvent {
         session_id: session_id.to_string(),
@@ -368,7 +350,6 @@ fn visit_codex_exec_usage_event(
         total_tokens: raw_usage.total_tokens,
         is_fallback_model,
         service_tier: None,
-        source: source.map(str::to_string),
     })
 }
 
@@ -388,15 +369,9 @@ fn codex_line_usage_kind(line: &[u8]) -> Option<CodexLineKind> {
     let has_token_count = has_event_msg && TOKEN_COUNT_TYPE_FINDER.find(line).is_some();
     let has_thread_settings_applied =
         has_event_msg && THREAD_SETTINGS_APPLIED_TYPE_FINDER.find(line).is_some();
-    let has_compact_session_meta = SESSION_META_TYPE_FINDER.find(line).is_some();
-    let has_session_meta_value = SESSION_META_VALUE_FINDER.find(line).is_some();
-    if has_session_meta_value && top_level_type_is(line, "session_meta") {
-        return Some(CodexLineKind::Session);
-    }
     if TURN_CONTEXT_TYPE_FINDER.find(line).is_some()
         || has_token_count
         || has_thread_settings_applied
-        || (has_compact_session_meta && top_level_type_is(line, "session_meta"))
     {
         return Some(CodexLineKind::Session);
     }
@@ -414,17 +389,9 @@ fn codex_line_usage_kind(line: &[u8]) -> Option<CodexLineKind> {
         || has_nested_thread_settings_applied
         || !has_compact_type
     {
-        let (
-            has_turn_context,
-            has_event_msg,
-            has_token_count,
-            has_thread_settings_applied,
-            has_session_meta,
-        ) = codex_line_type_flags(line);
-        if has_turn_context
-            || (has_session_meta && top_level_type_is(line, "session_meta"))
-            || (has_event_msg && (has_token_count || has_thread_settings_applied))
-        {
+        let (has_turn_context, has_event_msg, has_token_count, has_thread_settings_applied) =
+            codex_line_type_flags(line);
+        if has_turn_context || (has_event_msg && (has_token_count || has_thread_settings_applied)) {
             return Some(CodexLineKind::Session);
         }
     }
@@ -437,25 +404,12 @@ fn codex_line_usage_kind(line: &[u8]) -> Option<CodexLineKind> {
     None
 }
 
-fn top_level_type_is(line: &[u8], expected: &str) -> bool {
-    serde_json::from_slice::<Value>(line)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("type")
-                .and_then(Value::as_str)
-                .map(|value| value == expected)
-        })
-        .unwrap_or(false)
-}
-
-fn codex_line_type_flags(line: &[u8]) -> (bool, bool, bool, bool, bool) {
+fn codex_line_type_flags(line: &[u8]) -> (bool, bool, bool, bool) {
     let mut start = 0;
     let mut has_turn_context = false;
     let mut has_event_msg = false;
     let mut has_token_count = false;
     let mut has_thread_settings_applied = false;
-    let mut has_session_meta = false;
     while let Some(index) = TYPE_KEY_FINDER.find(&line[start..]) {
         let key_start = start + index;
         let mut cursor = skip_json_whitespace(line, key_start + br#""type""#.len());
@@ -474,17 +428,12 @@ fn codex_line_type_flags(line: &[u8]) -> (bool, bool, bool, bool, bool) {
         has_token_count |= json_string_value_matches(line, cursor, b"token_count");
         has_thread_settings_applied |=
             json_string_value_matches(line, cursor, b"thread_settings_applied");
-        has_session_meta |= json_string_value_matches(line, cursor, b"session_meta");
-        if has_turn_context
-            || has_session_meta
-            || (has_event_msg && (has_token_count || has_thread_settings_applied))
-        {
+        if has_turn_context || (has_event_msg && (has_token_count || has_thread_settings_applied)) {
             return (
                 has_turn_context,
                 has_event_msg,
                 has_token_count,
                 has_thread_settings_applied,
-                has_session_meta,
             );
         }
         start = cursor.saturating_add(1);
@@ -494,7 +443,6 @@ fn codex_line_type_flags(line: &[u8]) -> (bool, bool, bool, bool, bool) {
         has_event_msg,
         has_token_count,
         has_thread_settings_applied,
-        has_session_meta,
     )
 }
 

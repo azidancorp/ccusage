@@ -21,7 +21,6 @@ enum ControlArg {
 struct RootAllOptions {
     sections: Option<Vec<AgentReportKind>>,
     by_agent: bool,
-    by_source: bool,
     first_flag: Option<&'static str>,
 }
 
@@ -44,7 +43,6 @@ impl RootAllOptions {
             kind,
             sections: self.sections,
             by_agent: self.by_agent,
-            by_source: self.by_source,
             pi_path: None,
             open_claw_path: None,
             codex_speed: CodexSpeed::Auto,
@@ -372,12 +370,9 @@ fn parse_root_all_arg(
     parser: &mut ArgParser,
     options: &mut RootAllOptions,
 ) -> Result<bool, String> {
-    if let Some(flag) = parse_unified_report_arg(
-        parser,
-        &mut options.sections,
-        &mut options.by_agent,
-        &mut options.by_source,
-    )? {
+    if let Some(flag) =
+        parse_unified_report_arg(parser, &mut options.sections, &mut options.by_agent)?
+    {
         options.mark_used(flag);
         return Ok(true);
     }
@@ -388,7 +383,6 @@ fn parse_unified_report_arg(
     parser: &mut ArgParser,
     sections: &mut Option<Vec<AgentReportKind>>,
     by_agent: &mut bool,
-    by_source: &mut bool,
 ) -> Result<Option<&'static str>, String> {
     if matches!(parser.peek(), Some("--all")) {
         parser.next();
@@ -404,11 +398,6 @@ fn parse_unified_report_arg(
         *by_agent = true;
         return Ok(Some("--by-agent"));
     }
-    if matches!(parser.peek(), Some("--by-source")) {
-        parser.next();
-        *by_source = true;
-        return Ok(Some("--by-source"));
-    }
     Ok(None)
 }
 
@@ -421,10 +410,8 @@ fn parse_all_command(
 ) -> Result<Command, String> {
     let mut sections = initial_options.sections;
     let mut by_agent = initial_options.by_agent;
-    let mut by_source = initial_options.by_source;
     while parser.peek().is_some() {
-        if parse_unified_report_arg(parser, &mut sections, &mut by_agent, &mut by_source)?.is_some()
-        {
+        if parse_unified_report_arg(parser, &mut sections, &mut by_agent)?.is_some() {
             continue;
         }
         parse_shared_arg(parser, &mut shared)?;
@@ -434,7 +421,6 @@ fn parse_all_command(
         kind,
         sections,
         by_agent,
-        by_source,
         pi_path: None,
         open_claw_path: None,
         codex_speed: CodexSpeed::Auto,
@@ -450,10 +436,8 @@ fn parse_top_level_session_command(
     let mut args = SessionArgs { shared, id: None };
     let mut sections = initial_options.sections;
     let mut by_agent = initial_options.by_agent;
-    let mut by_source = initial_options.by_source;
     while parser.peek().is_some() {
-        if parse_unified_report_arg(parser, &mut sections, &mut by_agent, &mut by_source)?.is_some()
-        {
+        if parse_unified_report_arg(parser, &mut sections, &mut by_agent)?.is_some() {
             continue;
         }
         if matches!(parser.peek(), Some("--with-models")) {
@@ -479,9 +463,6 @@ fn parse_top_level_session_command(
                     .to_string(),
             );
         }
-        if by_source {
-            return Err("The --by-source option cannot be used with session --id.".to_string());
-        }
         return Ok(Command::Session(args));
     }
 
@@ -490,7 +471,6 @@ fn parse_top_level_session_command(
         kind: AgentReportKind::Session,
         sections,
         by_agent,
-        by_source,
         pi_path: None,
         open_claw_path: None,
         codex_speed: CodexSpeed::Auto,
@@ -633,15 +613,13 @@ fn parse_codex_command(
 ) -> Result<Command, String> {
     let kind = parse_agent_report_kind(parser, "codex", STANDARD_AGENT_REPORTS)?;
     let mut codex_speed = CodexSpeed::Auto;
-    let mut by_source = false;
-    config.apply_agent_args(&mut codex_speed, Some(&mut by_source), None, None);
+    config.apply_agent_args(&mut codex_speed, None, None);
     while parser.peek().is_some() {
         if parse_shared_arg_for_command(parser, &mut shared)? {
             continue;
         }
         match parser.next_flag()?.as_str() {
             "--speed" => codex_speed = parse_codex_speed(&parser.value_for("--speed")?)?,
-            "--by-source" => by_source = true,
             flag => return Err(format!("Unknown codex option '{flag}'")),
         }
     }
@@ -650,7 +628,6 @@ fn parse_codex_command(
         kind,
         sections: None,
         by_agent: false,
-        by_source,
         pi_path: None,
         open_claw_path: None,
         codex_speed,
@@ -665,7 +642,7 @@ fn parse_pi_command(
     let kind = parse_agent_report_kind(parser, "pi", STANDARD_AGENT_REPORTS)?;
     let mut pi_path = None;
     let mut codex_speed = CodexSpeed::Auto;
-    config.apply_agent_args(&mut codex_speed, None, Some(&mut pi_path), None);
+    config.apply_agent_args(&mut codex_speed, Some(&mut pi_path), None);
     while parser.peek().is_some() {
         if parse_shared_arg_for_command(parser, &mut shared)? {
             continue;
@@ -680,7 +657,6 @@ fn parse_pi_command(
         kind,
         sections: None,
         by_agent: false,
-        by_source: false,
         pi_path,
         open_claw_path: None,
         codex_speed,
@@ -695,7 +671,7 @@ fn parse_openclaw_command(
     let kind = parse_agent_report_kind(parser, "openclaw", STANDARD_AGENT_REPORTS)?;
     let mut open_claw_path = None;
     let mut codex_speed = CodexSpeed::Auto;
-    config.apply_agent_args(&mut codex_speed, None, None, Some(&mut open_claw_path));
+    config.apply_agent_args(&mut codex_speed, None, Some(&mut open_claw_path));
     while parser.peek().is_some() {
         if parse_shared_arg_for_command(parser, &mut shared)? {
             continue;
@@ -710,7 +686,6 @@ fn parse_openclaw_command(
         kind,
         sections: None,
         by_agent: false,
-        by_source: false,
         pi_path: None,
         open_claw_path,
         codex_speed,
@@ -741,7 +716,6 @@ fn agent_command_args(shared: SharedArgs, kind: AgentReportKind) -> AgentCommand
         kind,
         sections: None,
         by_agent: false,
-        by_source: false,
         pi_path: None,
         open_claw_path: None,
         codex_speed: CodexSpeed::Auto,
