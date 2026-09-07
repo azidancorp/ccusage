@@ -8,7 +8,15 @@ need separate entries.
 
 ## Audit Baseline
 
-- Last audited: 2026-08-31.
+- Last audited: 2026-09-07.
+- Merged `main` through `1c67ec1c` (209 commits past `v20.0.20`) into
+  `personal`. Upstream reverted the unreleased `--by-source` Codex originator
+  breakdowns (#1687); personal accepted the revert, because the feature came
+  from upstream rather than from personal and keeping it would diverge the
+  parser, dedupe, aggregation, schema, and report paths indefinitely.
+  `CodexParserState` survives the revert on personal: the append-aware grouped
+  cache serializes it and the deferred tier lives on it, so it keeps its serde
+  derives (as does `CodexGroup`) minus the originator field.
 - Merged `main` through `8841f921` (129 commits past `v20.0.20`) into `personal`.
 - That merge adopted the upstream Antigravity adapter (#1677) that reads real
   token counts from the local conversation databases. The personal heuristic
@@ -17,7 +25,8 @@ need separate entries.
   git history.
 - Upstream Codex changes were integrated under personal semantics: cache-write
   tokens now count (#1663), date-window file skipping applies before parsing
-  (#1665), and `--by-source` originator breakdowns are available, while the
+  (#1665), and `--by-source` originator breakdowns were adopted and then
+  dropped again with the upstream revert, while the
   personal policies below still hold — copied parent history is counted, tiers
   apply at the following `turn_context`, and the pre-v0.144.0 fast windows and
   2x fast multiplier fallback stay.
@@ -193,6 +202,8 @@ Primary owner: `rust/adapters/antigravity` (upstream implementation).
   durable tier records.
 - Do not restore the personal heuristic Antigravity adapter. Upstream's native
   SQLite reader supersedes it (see "Antigravity Source").
+- Do not restore the `--by-source` originator breakdowns upstream reverted in
+  #1687. They were never a personal divergence.
 - Do not restore the `replay.rs` parent-prefix suppression machinery. Bounded
   loading keeps upstream's `filter_codex_usage_files` date-window skipping,
   which is independent of replay accounting.
