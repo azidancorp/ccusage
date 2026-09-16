@@ -112,10 +112,11 @@ Origins: `2a37bfce` and GLM-5.2 context correction `103f5ad6`.
   when OpenCode stored a zero or omitted cost. Explicit calculate mode may use
   embedded pricing.
 
-## Singularity (DeepSeek V4 Flash 0731) Pricing
+## Singularity (DeepSeek V4 Flash 0731, GLM-5.3 beta) Pricing
 
-Origins: personal config `~/.claude/ccusage.json` (2026-08-31); analytic
-basis only — no `pricing.rs` change (see note below).
+Origins: personal config `~/.claude/ccusage.json` (2026-08-31 DeepSeek,
+2026-09-02 GLM-5.3); analytic basis only — no `pricing.rs` change (see note
+below).
 
 - Price `deepseek-ai/DeepSeek-V4-Flash-0731` (Singularity API, omp pi-agent
   source) at DeepSeek V4 Flash PEAK rates in ccusage via a `pricingOverrides`
@@ -125,17 +126,25 @@ basis only — no `pricing.rs` change (see note below).
   rate card ($0.20 input / $0.50 output / $0.007 cached) without peak/off-peak
   tiers, and ccusage cannot distinguish peak vs off-peak for a reseller, so we
   assume peak to avoid under-counting cost. 
-- The override lives in `~/.claude/ccusage.json` under
-  `defaults.pricingOverrides["[pi] deepseek-ai/DeepSeek-V4-Flash-0731"]`
-  (per-token: inputCostPerToken 0.00000044, outputCostPerToken 0.00000132,
-  cacheReadInputTokenCost 0.000000014), not embedded in `pricing.rs`. Config
+- Price `Singularity/GLM-5.3` (Singularity beta IV key, omp pi-agent source)
+  at the standard Z.ai GLM-5.3 rate card via `pricingOverrides` (per 1M
+  tokens): input $1.40, cached-input $0.26, output $4.40, no cache-create
+  charge. The beta endpoint is a dedicated node rented by the hour, so
+  per-token cost is notional accounting, not billing. Keys cover both model-id
+  forms omp writes: `[pi] Singularity/GLM-5.3` and the provider-qualified
+  `[pi] singularity/Singularity/GLM-5.3` (forked-thread sessions).
+- The overrides live in `~/.claude/ccusage.json` under
+  `defaults.pricingOverrides` (per-token: inputCostPerToken, outputCostPerToken,
+  cacheReadInputTokenCost), not embedded in `pricing.rs`. Config
   `mode` must be `calculate` (not `auto`) because omp writes `usage.cost.total
   = 0` into session JSONL (its `models.yml` was all-zeros), and `auto` mode
   trusts a present-but-zero source cost and never falls back to derived
   pricing. `calculate` always derives from tokens and so honors the override.
-- Keep `~/.omp/agent/models.yml` at Singularity's real flat rates
-  (`input: 0.200, output: 0.500, cacheRead: 0.007, cacheWrite: 0`) so future
-  omp sessions embed a sane non-zero cost; backup at
+- Keep `~/.omp/agent/models.yml` at real rate cards — DeepSeek entries at
+  Singularity's flat rates (`input: 0.200, output: 0.500, cacheRead: 0.007,
+  cacheWrite: 0`) and the GLM-5.3 entry at the standard Z.ai rates
+  (`input: 1.400, output: 4.400, cacheRead: 0.260, cacheWrite: 0`) — so future
+  omp sessions embed a sane non-zero cost; backups at
   `~/.omp/agent/models.yml.bak`. Existing session files retain stale zero cost.
 - Add/update tests or an embedded `put_builtin_entry` in `pricing.rs` only if
   this should apply to users other than this machine's operator.
