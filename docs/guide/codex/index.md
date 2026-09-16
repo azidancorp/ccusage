@@ -74,7 +74,7 @@ Some usage remains unclassified, including older rollouts, saved headless `codex
 
 All other unclassified usage is Standard. Explicit `--speed fast` and `--speed standard` override recorded and historical tiers.
 
-Fast pricing uses a model-specific multiplier when one is published. GPT-5.6 Sol, Terra, and Luna use the [documented 2× API Priority rate](https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode). This is distinct from the 2.5× ChatGPT credit-consumption rate shown for GPT-5.6 Fast mode: ccusage's `costUSD` is an API-equivalent estimate, not a ChatGPT credit balance. When a model has no explicit Fast multiplier, this personal branch falls back to 2×.
+Fast pricing uses a model-specific multiplier when one is published. GPT-5.6 Sol, Terra, and Luna use the [documented 2× API Priority rate](https://learn.chatgpt.com/docs/agent-configuration/speed#fast-mode), and GPT-6 Astra uses its [documented 2× Fast rate](https://developers.openai.com/api/docs/models/gpt-6-astra). This is distinct from the 2.5× ChatGPT credit-consumption rate shown for GPT-5.6 Fast mode: ccusage's `costUSD` is an API-equivalent estimate, not a ChatGPT credit balance. When a model has no explicit Fast multiplier, this personal branch falls back to 2×.
 
 ```bash
 # Default: use recorded tiers, then the personal historical fallback

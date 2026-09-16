@@ -137,11 +137,11 @@
     "litellm": {
       "flake": false,
       "locked": {
-        "lastModified": 1789273173,
-        "narHash": "sha256-jhHnfbrVsx9FUFMUgaBdB6qXi4x1Dipcf8XHZr56Nro=",
+        "lastModified": 1789518982,
+        "narHash": "sha256-fa1+s5HNTN94AIBYVGQJRJVFAVHptSHA+B2/qlbjBeg=",
         "owner": "BerriAI",
         "repo": "litellm",
-        "rev": "30f33a949b8a2bb890a2baee18e2ab7ab015a4f7",
+        "rev": "878716f80669299a25c8ac06ee41c6b46aa2f73e",
         "type": "github"
       },
       "original": {
