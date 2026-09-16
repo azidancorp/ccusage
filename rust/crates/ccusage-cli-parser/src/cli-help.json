@@ -127,6 +127,16 @@
 			"default": "auto-discovery"
 		},
 		{
+			"flags": "-b, --breakdown",
+			"description": "Show per-model cost breakdown",
+			"default": "false"
+		},
+		{
+			"flags": "--with-models",
+			"description": "Show the Models column in all-agent reports (also implied by --breakdown)",
+			"default": "false"
+		},
+		{
 			"flags": "-h, --help",
 			"description": "Display this help message"
 		},

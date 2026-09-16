@@ -95,12 +95,6 @@ ccusage reads from local coding CLI data directories:
 
 For OpenCode, `${XDG_DATA_HOME:-$HOME/.local/share}/opencode` is the default-path fallback. When set, `OPENCODE_DATA_DIR` overrides that path; an explicitly empty value disables fallback discovery.
 
-The `personal` branch additionally supports Antigravity:
-
-| Agent       | ID            | Default data location                                |
-| ----------- | ------------- | ---------------------------------------------------- |
-| Antigravity | `antigravity` | `${ANTIGRAVITY_DATA_DIR:-~/.gemini/antigravity-cli}` |
-
 The tool automatically detects available data and aggregates all supported coding CLIs by default.
 Source-specific environment variables that support multiple roots can contain comma-separated directories, which lets unified reports combine current profiles and archives.
 

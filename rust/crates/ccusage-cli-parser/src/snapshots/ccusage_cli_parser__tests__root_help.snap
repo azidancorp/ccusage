@@ -1,5 +1,5 @@
 ---
-source: crates/ccusage-cli/src/tests.rs
+source: crates/ccusage-cli-parser/src/tests.rs
 expression: help_text()
 ---
 USAGE:
@@ -73,5 +73,7 @@ OPTIONS:
   --color                              Enable colored output. FORCE_COLOR=1 has the same effect. (default: auto)
   --no-color                           Disable colored output. NO_COLOR=1 has the same effect. (default: auto)
   --config <config>                    Path to configuration file (default: auto-discovery)
+  -b, --breakdown                      Show per-model cost breakdown (default: false)
+  --with-models                        Show the Models column in all-agent reports (also implied by --breakdown) (default: false)
   -h, --help                           Display this help message
   -v, --version                        Display this version

@@ -8,7 +8,31 @@ need separate entries.
 
 ## Audit Baseline
 
-- Last audited: 2026-09-07.
+- Last audited: 2026-09-16.
+- Merged `upstream/main` through `5e88263e` (18 commits past `1c67ec1c`) into
+  `personal` as merge `392ba902`. One textual conflict
+  (`docs/guide/codex/index.md`), resolved by keeping the personal historical
+  fast-window list and the personal 2x fallback sentence while adopting
+  upstream's GPT-6 Astra 2x Fast rate link. Every Rust file auto-merged,
+  because personal's `pricing.rs` work (imports, GLM context limits, pricing
+  JSON cache) sits in line regions disjoint from upstream's
+  `FastMultiplierOverrides` and `PricingMap` edits.
+- The seven `chore(pricing): update LiteLLM snapshot` commits each touch only
+  `flake.lock`; the LiteLLM dataset is a Nix flake input, not a repository
+  file. They therefore cannot conflict with any `pricing.rs` divergence, and
+  `personal` does not modify `flake.lock`.
+- Adopted upstream behaviors in this merge: GPT-6 Astra 2x fast multiplier
+  (#1726), `--breakdown` honoring in codex and shared tables (#1725), Copilot
+  resumed-session history (#1724), OpenClaw per-agent SQLite transcript stores
+  (#1727), Claude null `usage.iterations[].model` entries (#1719), Pi empty
+  reports returning zero totals instead of `null` (#1674), Pi subagent
+  artifact-transcript skipping (#1714), unified session sort by descending
+  cost (#1720), and the `--timezone` / `--since`+`--until` validation pair
+  (#1735, #1733).
+- The local `main` branch still points at `1c67ec1c` and is an ancestor of
+  `upstream/main`, so the checklist commands below remain valid; note that
+  `main` lags the real target and prefer `upstream/main` as the comparison
+  base.
 - Merged `main` through `1c67ec1c` (209 commits past `v20.0.20`) into
   `personal`. Upstream reverted the unreleased `--by-source` Codex originator
   breakdowns (#1687); personal accepted the revert, because the feature came
@@ -65,9 +89,31 @@ Origins: `4dfd76cc`, `cd324ec6`, and `24224a53`.
   accounting policy, not a claim that copied history was billed again. Upstream
   `main` deduplicates these rows as of `409b4a53`; retaining them is now an
   explicit conflict resolution in addition to the original personal change.
+  Counting every row is not the same as counting every byte twice: a load-time
+  payload-identity pass (`dedupe_codex_events`) still drops events whose payload
+  is identical across sessions, so only genuinely distinct copied rows survive.
+  Keep both layers.
+- Keep the recorded-tier semantics precisely:
+  - A `thread_settings_applied` event with no `service_tier` key **preserves**
+    the previously recorded tier; one carrying an **unrecognized** value clears
+    it back to unclassified. These are deliberately different outcomes.
+  - `"standard"` is accepted as an alias of `"default"`, and `"priority"` /
+    `"fast"` both mean fast.
+  - When tiers merge, Standard wins ties over Fast.
+- Keep the personal 2x fast multiplier fallback in
+  `rust/adapters/codex/src/report.rs`: use `pricing.fast_multiplier` when it is
+  greater than 1.0, otherwise 2.0. Upstream instead reports standard pricing for
+  unknown Fast rates. This is a deliberate divergence — personal prefers a
+  modeled 2x estimate over silently under-reporting Fast usage. Upstream's
+  `gpt-6-astra: 2.0` entry in `fast-multiplier-overrides.json` (#1726) narrows
+  the number of models that reach the fallback but does not replace it.
+- Keep `sessions/` overriding `archived_sessions/` for the same usage file, and
+  keep comma-separated `CODEX_HOME` support with its direct-`*.jsonl` fallback.
 - When any of these rules change, bump the Codex event/group cache
   discriminators or cost-policy key. Never reuse cached costs across incompatible
   tier or replay-accounting semantics.
+- Documented, not divergent: `timestamped_usage` retention and within-file
+  cumulative-snapshot suppression follow upstream.
 
 Primary owners:
 `rust/adapters/codex/src/{parser,speed,loader,aggregate,report}.rs`.
@@ -115,8 +161,8 @@ Origins: `2a37bfce` and GLM-5.2 context correction `103f5ad6`.
 ## Singularity (DeepSeek V4 Flash 0731, GLM-5.3 beta) Pricing
 
 Origins: personal config `~/.claude/ccusage.json` (2026-08-31 DeepSeek,
-2026-09-02 GLM-5.3); analytic basis only — no `pricing.rs` change (see note
-below).
+2026-09-02 GLM-5.3); GLM-5.3 is operator-config only, DeepSeek also exists as
+an embedded scheduled card (see the correction below).
 
 - Price `deepseek-ai/DeepSeek-V4-Flash-0731` (Singularity API, omp pi-agent
   source) at DeepSeek V4 Flash PEAK rates in ccusage via a `pricingOverrides`
@@ -133,6 +179,18 @@ below).
   per-token cost is notional accounting, not billing. Keys cover both model-id
   forms omp writes: `[pi] Singularity/GLM-5.3` and the provider-qualified
   `[pi] singularity/Singularity/GLM-5.3` (forked-thread sessions).
+- **Correction (2026-09-16 audit):** an earlier revision of this ledger claimed
+  the Singularity pricing was "analytic basis only — no `pricing.rs` change".
+  That is false for DeepSeek. `rust/crates/ccusage-core/src/pricing.rs` already
+  carries a first-class scheduled DeepSeek V4 pricing card whose flash peak
+  rates are `0.44e-6` input / `1.32e-6` output / `0.014e-6` cached-input —
+  numerically identical to the config override above. Two independent
+  mechanisms therefore produce the same number, and the config override wins
+  because user overrides outrank embedded cards
+  (`pricing::tests::user_deepseek_v4_overrides_remain_authoritative`). Keep them
+  numerically equal; if the embedded schedule is ever adjusted, re-check the
+  override, and vice versa. Singularity/GLM-5.3 is genuinely config-only: no
+  `singularity` string exists in `pricing.rs`.
 - The overrides live in `~/.claude/ccusage.json` under
   `defaults.pricingOverrides` (per-token: inputCostPerToken, outputCostPerToken,
   cacheReadInputTokenCost), not embedded in `pricing.rs`. Config
@@ -154,7 +212,7 @@ owner `rust/crates/ccusage-core/src/pricing.rs` if it is ever embedded.
 
 ## Kimi Source Fidelity
 
-Origins: `ab66e270`, `0607acdb`, and `1336a2b6`.
+Origins: `ab66e270`, `0607acdb`, `1336a2b6`, and K3 slug mapping `d87e23c8`.
 
 - Keep discovery of nested `subagents/<id>/wire.jsonl` and newer
   `agents/<id>/wire.jsonl` streams, including nested `SubagentEvent` /
@@ -172,6 +230,24 @@ Origins: `ab66e270`, `0607acdb`, and `1336a2b6`.
 
 Primary owners: `rust/adapters/kimi/src/{paths,parser,loader}.rs`.
 
+## Pi Session Discovery
+
+Origins: `16b9d1b3`.
+
+- Discover both `.pi/agent/sessions` and `.omp/agent/sessions` under the user's
+  home as default pi session roots, filtered to directories that exist, rather
+  than upstream's `.pi/agent/sessions` alone (`rust/adapters/pi/src/paths.rs`).
+  `PI_SESSION_DIR`-style explicit configuration still wins.
+- This divergence lives entirely in `paths.rs`. Upstream's later pi work
+  (`a26f5173` subagent artifact-transcript skipping in `loader.rs`, `a4a31c37`
+  zero-valued empty-report totals in `report.rs`) touches different files and
+  composes with it; keep all three.
+- Upstream `a4a31c37` replaced the `rows.is_empty() ? Value::Null` totals shape
+  with an always-zero-valued `totals_json(rows)`. Personal accepted it: stable
+  JSON shape on empty reports is the better contract.
+
+Primary owner: `rust/adapters/pi/src/paths.rs`.
+
 ## Unified Report Presentation
 
 Origins: `87597235` and full-date restoration `06d84397`.
@@ -182,8 +258,13 @@ Origins: `87597235` and full-date restoration `06d84397`.
   table's minimum full-date layout fits. If it cannot fit, compact or split the
   date instead of replacing the day with an ellipsis.
 
-Primary owners: `rust/crates/ccusage-adapter-all/src/report.rs`,
-`rust/crates/ccusage-cli`, and `rust/crates/ccusage-terminal/src/table.rs`.
+Primary owners: `rust/crates/ccusage-adapter-all/src/report.rs` (rendering),
+`rust/crates/ccusage-cli-parser/src/parser.rs` (flag parsing),
+`rust/crates/ccusage-cli/src/types.rs` (`SharedArgs::show_models` / `breakdown`),
+and `rust/crates/ccusage-terminal/src/table.rs` (date layout). The
+`--with-models` flag is absent from `cli-help.json`'s all-agent option list, so
+it is not discoverable in help even though it parses; add it there when the flag
+next changes.
 
 ## Antigravity Source
 

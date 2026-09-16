@@ -28,12 +28,6 @@ ccusage detects supported data source files from conventional locations by defau
 | `GROK_HOME`                       | Grok Build CLI | `~/.grok`                                            |
 | `ZCODE_HOME`                      | ZCode          | `~/.zcode`                                           |
 
-The `personal` branch additionally supports Antigravity:
-
-| Variable               | Agent       | Default                      |
-| ---------------------- | ----------- | ---------------------------- |
-| `ANTIGRAVITY_DATA_DIR` | Antigravity | `~/.gemini/antigravity-cli` |
-
 Example:
 
 ```bash
