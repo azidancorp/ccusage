@@ -56,6 +56,13 @@ struct PiMessage {
     role: Option<String>,
     #[serde(default, deserialize_with = "jsonl::non_empty_string")]
     model: Option<String>,
+    // The turn's own timestamp, in epoch milliseconds. omp can write a single
+    // assistant response to the session file twice, milliseconds apart, with
+    // different record ids and record timestamps; this field stays identical
+    // across such a pair, so dedupe anchors on it rather than on the record
+    // timestamp.
+    #[serde(default, deserialize_with = "jsonl::lenient_u64")]
+    timestamp: u64,
     usage: Option<PiUsage>,
 }
 
@@ -390,7 +397,7 @@ fn read_session_file_data_with_context(
             message: UsageMessage {
                 usage,
                 model: model.clone(),
-                id: None,
+                id: turn_id(message.timestamp),
             },
             cost_usd: display_cost,
             request_id: None,
@@ -686,12 +693,27 @@ fn store_pricing_at(
         .or_else(|| raw_model.and_then(|model| pricing.find_at(model, timestamp)))
 }
 
+/// Wraps a pi `message.timestamp` as the turn's identity, dropping the absent
+/// marker so pre-timestamp session formats fall back to the record timestamp.
+fn turn_id(message_timestamp: u64) -> Option<String> {
+    (message_timestamp != 0).then(|| message_timestamp.to_string())
+}
+
 pub(crate) fn entry_id_for_store(store_name: &str, entry: &LoadedEntry) -> String {
+    // Prefer the turn timestamp captured from `message.timestamp`: a response
+    // written twice carries two record timestamps but one turn timestamp, and
+    // keying on the record timestamp lets the copy through as a second entry.
+    let turn = entry
+        .data
+        .message
+        .id
+        .as_deref()
+        .unwrap_or(entry.data.timestamp.as_str());
     [
         store_name,
         entry.project.as_ref(),
         entry.session_id.as_ref(),
-        entry.data.timestamp.as_str(),
+        turn,
         entry.model.as_deref().unwrap_or_default(),
         &entry.data.message.usage.input_tokens.to_string(),
         &entry.data.message.usage.output_tokens.to_string(),
@@ -943,6 +965,68 @@ mod tests {
             entries[0].data.message.model.as_deref(),
             Some("[omp] gpt-5")
         );
+    }
+
+    #[test]
+    fn collapses_one_response_written_twice() {
+        // omp wrote this assistant response to the session file twice, 19ms
+        // apart: two record ids, two record timestamps, one turn timestamp and
+        // one set of token counts. Counting both double-bills the turn.
+        let fixture = fs_fixture!({
+            "sessions/project-a/agent_session-a.jsonl": concat!(
+                r#"{"type":"message","id":"b8d7e92d","timestamp":"2026-09-20T10:52:35.523Z","message":{"role":"assistant","model":"step-5-preview","timestamp":1789900963961,"usage":{"input":19746,"output":64000,"cacheRead":256}}}"#,
+                "\n",
+                r#"{"type":"message","id":"970e07a1","timestamp":"2026-09-20T10:52:35.542Z","message":{"role":"assistant","model":"step-5-preview","timestamp":1789900963961,"usage":{"input":19746,"output":64000,"cacheRead":256}}}"#,
+            ),
+        });
+        let file = fixture.path("sessions/project-a/agent_session-a.jsonl");
+
+        let entries = read_session_file(&file, None, CostMode::Display, None).unwrap();
+
+        assert_eq!(entries.len(), 2, "the parser keeps both records");
+        assert_eq!(
+            entry_id(&entries[0]),
+            entry_id(&entries[1]),
+            "one identity, so the loader's first-wins dedupe drops the copy"
+        );
+    }
+
+    #[test]
+    fn keeps_distinct_turns_that_report_identical_usage() {
+        // Same token counts in two genuinely separate turns: the turn
+        // timestamps differ, so both must survive.
+        let fixture = fs_fixture!({
+            "sessions/project-a/agent_session-a.jsonl": concat!(
+                r#"{"type":"message","id":"aaa","timestamp":"2026-09-20T10:52:35.523Z","message":{"role":"assistant","model":"step-5-preview","timestamp":1789900963961,"usage":{"input":100,"output":200}}}"#,
+                "\n",
+                r#"{"type":"message","id":"bbb","timestamp":"2026-09-20T10:53:11.004Z","message":{"role":"assistant","model":"step-5-preview","timestamp":1789900999012,"usage":{"input":100,"output":200}}}"#,
+            ),
+        });
+        let file = fixture.path("sessions/project-a/agent_session-a.jsonl");
+
+        let entries = read_session_file(&file, None, CostMode::Display, None).unwrap();
+
+        assert_eq!(entries.len(), 2);
+        assert_ne!(entry_id(&entries[0]), entry_id(&entries[1]));
+    }
+
+    #[test]
+    fn falls_back_to_record_timestamp_without_a_turn_timestamp() {
+        // Older sessions carry no `message.timestamp`; identity must still
+        // separate two distinct records.
+        let fixture = fs_fixture!({
+            "sessions/project-a/agent_session-a.jsonl": concat!(
+                r#"{"type":"message","id":"aaa","timestamp":"2026-09-20T10:52:35.523Z","message":{"role":"assistant","model":"gpt-5","usage":{"input":100,"output":200}}}"#,
+                "\n",
+                r#"{"type":"message","id":"bbb","timestamp":"2026-09-20T10:53:11.004Z","message":{"role":"assistant","model":"gpt-5","usage":{"input":100,"output":200}}}"#,
+            ),
+        });
+        let file = fixture.path("sessions/project-a/agent_session-a.jsonl");
+
+        let entries = read_session_file(&file, None, CostMode::Display, None).unwrap();
+
+        assert_eq!(entries.len(), 2);
+        assert_ne!(entry_id(&entries[0]), entry_id(&entries[1]));
     }
 
     #[test]

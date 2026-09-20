@@ -210,6 +210,72 @@ an embedded scheduled card (see the correction below).
 Primary owner: operator config `~/.claude/ccusage.json`; would-be source
 owner `rust/crates/ccusage-core/src/pricing.rs` if it is ever embedded.
 
+## StepFun (step-5-preview) Pricing
+
+Origins: personal config `~/.claude/ccusage.json` (2026-09-20); operator-config
+only — no `stepfun`/`step-5` string exists in `pricing.rs`.
+
+- Price `step-5-preview` (StepFun Step Plan endpoint
+  `https://api.stepfun.ai/step_plan/v1`, omp pi-agent source) at the published
+  StepFun rate card via `pricingOverrides` (per 1M tokens): input $1.00,
+  cached-input $0.05, output $2.70, no cache-create/storage charge. Keys cover
+  both model-id forms omp writes: `[pi] step-5-preview` and the
+  provider-qualified `[pi] stepfun/step-5-preview` (forked-thread sessions).
+- These are the vendor's own live rates, not a conservative substitution, so
+  unlike the Singularity DeepSeek entry there is no peak/off-peak assumption
+  baked in.
+- The embedded models.dev catalog
+  (`rust/crates/ccusage-core/src/models-dev-pricing.json`) carries StepFun
+  Step 3.x entries but nothing for `step-5-preview`, so the override is the only
+  source of a rate for this model. That file tracks upstream models.dev and is
+  deliberately not hand-edited here.
+- As with the Singularity entries, config `mode` must stay `calculate`: omp
+  writes `usage.cost.total = 0` into session JSONL, and `auto` trusts a
+  present-but-zero source cost instead of deriving from tokens.
+- `~/.omp/agent/models.yml` carries the matching real rate card under the
+  `stepfun` provider (`input: 1.000, output: 2.700, cacheRead: 0.050,
+  cacheWrite: 0`) so future omp sessions embed a sane non-zero cost; backups at
+  `~/.omp/agent/models.yml.bak-*`. Keep the two numerically equal.
+- Add an embedded `put_builtin_entry` in `pricing.rs` only if this should apply
+  to users other than this machine's operator.
+- **Validated against StepFun's own credit meter (2026-09-20).** Five paired
+  readings of (credits consumed, deduped ccusage totals) confirm the published
+  card: credits are micro-yuan (1M credits = CNY 1), and the USD rates above
+  reproduce the meter at roughly 6.9-7.1 CNY/USD. The two cache-free probes,
+  which identify input and output independently of the cache line, give
+  7.011 and 7.077; the cumulative figure is 6.907. Keep the override at the
+  published rates - no adjustment is warranted. Working is in
+  `~/AQL/AI/AITinkerers/stepfun-credit-calibration.md`.
+
+Primary owner: operator config `~/.claude/ccusage.json`; would-be source owner
+`rust/crates/ccusage-core/src/pricing.rs` if it is ever embedded.
+
+## Pi Dedupe Identity Uses The Turn Timestamp
+
+Origins: this branch, 2026-09-20, found while calibrating StepFun credits.
+
+- `parser::entry_id_for_store` keys the pi dedupe identity on
+  `message.timestamp` (the turn's own epoch-ms stamp, captured into
+  `UsageMessage.id`) in preference to `UsageEntry.timestamp` (the record
+  stamp), falling back to the record stamp when a session predates the field.
+- Why: omp can write one assistant response to the session file twice, ~19ms
+  apart, with two record ids and two record timestamps but one turn timestamp
+  and one set of token counts. The record-timestamp identity treats the copy as
+  a second entry and double-bills the turn. Observed in
+  `2026-09-20T10-41-56-147Z_01a0be68…jsonl` (ids `b8d7e92d` / `970e07a1`,
+  input 19,746 | cacheRead 256 | output 64,000), which inflated a day's
+  reported output by 64,000 tokens - 45% of that day's output.
+- Safety check before adopting: across all 7,869 assistant usage records in this
+  machine's omp sessions, exactly one pair collapses under the new identity -
+  the known duplicate - and no record lacks `message.timestamp`.
+- Tests: `parser::tests::collapses_one_response_written_twice`,
+  `keeps_distinct_turns_that_report_identical_usage`, and
+  `falls_back_to_record_timestamp_without_a_turn_timestamp`.
+- This is a straight bug fix, not a personal policy. Drop the divergence if
+  upstream adopts an equivalent identity.
+
+Primary owner: `rust/adapters/pi/src/parser.rs`.
+
 ## Kimi Source Fidelity
 
 Origins: `ab66e270`, `0607acdb`, `1336a2b6`, and K3 slug mapping `d87e23c8`.
