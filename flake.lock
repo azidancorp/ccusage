@@ -137,11 +137,11 @@
     "litellm": {
       "flake": false,
       "locked": {
-        "lastModified": 1789518982,
-        "narHash": "sha256-fa1+s5HNTN94AIBYVGQJRJVFAVHptSHA+B2/qlbjBeg=",
+        "lastModified": 1790144858,
+        "narHash": "sha256-dhLLA3GHg2AoxDcpdeO3wp84cRWb4lB7mG+M0U23sdI=",
         "owner": "BerriAI",
         "repo": "litellm",
-        "rev": "878716f80669299a25c8ac06ee41c6b46aa2f73e",
+        "rev": "320ad73f568f9b4a82038f5fc2faeaefd211829e",
         "type": "github"
       },
       "original": {
@@ -153,11 +153,11 @@
     "models-dev": {
       "flake": false,
       "locked": {
-        "lastModified": 1788770287,
-        "narHash": "sha256-bwdSwNOqtju0NLHWMrbsD0uZtBOvzkMbXcgjE2FvE1c=",
+        "lastModified": 1790145737,
+        "narHash": "sha256-A9Sv4n8Oi6ogewELgo5oZkh7Kom14pj4Gi6Vda3K0nk=",
         "owner": "anomalyco",
         "repo": "models.dev",
-        "rev": "872d94d546231e442ecb5b353acda85ce88aeabd",
+        "rev": "812f7a1be29cb6da43494bae51c0ab3fcb517ad3",
         "type": "github"
       },
       "original": {
@@ -212,6 +212,22 @@
         "type": "github"
       }
     },
+    "pnpm-nixpkgs": {
+      "locked": {
+        "lastModified": 1789370336,
+        "narHash": "sha256-6RSEDHIWQtesQKWSu5qRai8L2h4KgCgMEfJHstW99G4=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "c7def046b9a883d46974757852106483d741586f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "agent-skills": "agent-skills",
@@ -223,6 +239,7 @@
         "models-dev": "models-dev",
         "nix-filter": "nix-filter",
         "nixpkgs": "nixpkgs",
+        "pnpm-nixpkgs": "pnpm-nixpkgs",
         "rust-overlay": "rust-overlay",
         "treefmt-nix": "treefmt-nix_2"
       }
