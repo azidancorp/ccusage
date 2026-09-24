@@ -2651,11 +2651,20 @@ fn model_without_date_suffix(model: &str) -> &str {
 }
 
 /// Maps model aliases to canonical pricing keys before fuzzy matching.
+///
+/// `zai/glm-5` is Z.AI's own catalog spelling of GLM-5, and the one carrying
+/// the vendor's list rates ($1.00/$3.20/$0.20 per million). The id is spelled
+/// without a version, so the fuzzy scan never reaches it.
 fn pricing_alias(model: &str) -> Option<&'static str> {
     match model {
         "gpt-reserve" => Some("gpt-5.6-luna"),
         "gpt-5.6" => Some("gpt-5.6-sol"),
         "gpt-5.3-spark" => Some("gpt-5.3-codex-spark"),
+        // OpenRouter's free stealth preview of GLM-5, retired once the model
+        // was revealed. Requests recorded the marketing id rather than the
+        // model, and the id would otherwise be billed at the family's generic
+        // rate through the fuzzy scan.
+        "openrouter/pony-alpha" => Some("zai/glm-5"),
         _ => None,
     }
 }
@@ -3214,6 +3223,34 @@ mod tests {
         assert!((grok_build.input * 1e6 - 1.0).abs() < 1e-9);
         assert!((grok_build.output * 1e6 - 2.0).abs() < 1e-9);
         assert_eq!(pricing.context_limit("grok-build-0.1"), Some(256_000));
+    }
+
+    #[test]
+    fn pony_alpha_prices_as_glm_5_at_the_official_rates() {
+        // OpenRouter's pony-alpha was a free stealth preview of GLM-5, retired
+        // once the model was revealed. Its requests recorded the marketing id,
+        // which carries no version, so the fuzzy scan skipped it and the
+        // model's whole usage reported as unpriced.
+        let pricing = PricingMap::load_embedded();
+        let pony = pricing
+            .find("openrouter/pony-alpha")
+            .expect("the retired stealth id should resolve to its real model");
+        let glm_5 = pricing
+            .find("zai/glm-5")
+            .expect("Z.AI should publish GLM-5 rates");
+
+        assert_eq!(pony.input, glm_5.input);
+        assert_eq!(pony.output, glm_5.output);
+        assert_eq!(pony.cache_read, glm_5.cache_read);
+        assert_eq!(
+            pricing.context_limit("openrouter/pony-alpha"),
+            pricing.context_limit("zai/glm-5")
+        );
+
+        // Compared per million tokens, which is how the vendor publishes rates.
+        assert!((pony.input * 1e6 - 1.0).abs() < 1e-9);
+        assert!((pony.output * 1e6 - 3.2).abs() < 1e-9);
+        assert!((pony.cache_read * 1e6 - 0.2).abs() < 1e-9);
     }
 
     #[test]
