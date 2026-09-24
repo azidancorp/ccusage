@@ -8,6 +8,20 @@ need separate entries.
 
 ## Audit Baseline
 
+- Last audited: 2026-09-24.
+- Fast-forwarded local `main` from `1c67ec1c` to `upstream/main` `873646f8`
+  (237 commits: 201 `chore(pricing)` snapshot updates plus deps bumps, the
+  v20.0.25 release, and Codex session-report id filtering #1777) and merged it
+  into `personal` as `de5c4dc1`. The merge's combined diff touches only
+  `flake.lock` and the two generated models.dev snapshot files
+  (`models-dev-catalog-rules.json`, `models-dev-pricing.json`); every Rust and
+  docs difference auto-merged without conflict. `main` and `upstream/main` now
+  coincide, so the checklist's `main`-based comparisons are exact again — this
+  supersedes the 2026-09-16 note that `main` lagged behind `upstream/main`.
+- Four personal commits followed that merge: `24556d41` (Codex untiered fast
+  windows in date-filtered reports), `e2c08729` (OpenRouter pony-alpha alias),
+  `032e4d48` (Kimi highspeed subscription tier), and `918ff024` (Antigravity
+  registry ids). Each is recorded in its section below.
 - Last audited: 2026-09-16.
 - Merged `upstream/main` through `5e88263e` (18 commits past `1c67ec1c`) into
   `personal` as merge `392ba902`. One textual conflict
@@ -66,7 +80,8 @@ need separate entries.
 
 ## Codex Cost and Token Accounting
 
-Origins: `4dfd76cc`, `cd324ec6`, and `24224a53`.
+Origins: `4dfd76cc`, `cd324ec6`, `24224a53`, and date-filtered tier parity
+`24556d41`.
 
 - For Codex CLI v0.144.0 and newer session logs, keep `--speed auto` pricing
   based on each thread's persisted `thread_settings_applied` event. Recorded
@@ -79,6 +94,12 @@ Origins: `4dfd76cc`, `cd324ec6`, and `24224a53`.
   personal fast-mode fallback windows, expressed as half-open UTC ranges:
   - `[2026-04-07T00:00:00.000Z, 2026-05-09T00:00:00.000Z)`
   - `[2026-05-14T19:33:00.000Z, 2026-07-10T09:06:20.097Z)`
+- Both aggregation paths resolve an event's tier through
+  `effective_service_tier` (`24556d41`): the cached grouped path and the
+  date-filtered raw-event path used by `--since`/`--until`. Before the fix,
+  a date-filtered report skipped the historical-window resolution and priced
+  untiered pre-v0.144.0 fast events at standard rates while the full cached
+  report priced them at fast.
 - Keep explicit `--speed fast` and `--speed standard` as overrides of all
   automatic detection.
 - Keep personal totals counting every Codex `token_count` row in
@@ -142,7 +163,17 @@ Origins: `bdd51021` and `0b90dd79`.
 
 ## OpenCode and GLM Pricing
 
-Origins: `2a37bfce` and GLM-5.2 context correction `103f5ad6`.
+Origins: `2a37bfce`, GLM-5.2 context correction `103f5ad6`, and pony-alpha
+alias `e2c08729`.
+
+- The core pricing alias table maps `openrouter/pony-alpha` to `zai/glm-5`
+  (`rust/crates/ccusage-core/src/pricing.rs`). OpenRouter's free stealth
+  preview of GLM-5 recorded the marketing id, which carries no version, so
+  the fuzzy scan skipped it and the model's whole usage reported as unpriced;
+  `zai/glm-5` is the catalog spelling carrying the vendor's list rates
+  ($1.00/$3.20/$0.20 per million). Test
+  `pricing::tests::pony_alpha_prices_as_glm_5_at_the_official_rates` pins the
+  alias to GLM-5's rates and context limit.
 
 - GLM-5.2 is retired from use (fully superseded by GLM-5.3): its hardcoded
   `put_builtin_entry`/context-limit in `pricing.rs` was removed. Bare
@@ -278,7 +309,8 @@ Primary owner: `rust/adapters/pi/src/parser.rs`.
 
 ## Kimi Source Fidelity
 
-Origins: `ab66e270`, `0607acdb`, `1336a2b6`, and K3 slug mapping `d87e23c8`.
+Origins: `ab66e270`, `0607acdb`, `1336a2b6`, K3 slug mapping `d87e23c8`, and
+highspeed tier `032e4d48`.
 
 - Keep discovery of nested `subagents/<id>/wire.jsonl` and newer
   `agents/<id>/wire.jsonl` streams, including nested `SubagentEvent` /
@@ -293,6 +325,16 @@ Origins: `ab66e270`, `0607acdb`, `1336a2b6`, and K3 slug mapping `d87e23c8`.
   windows, so the 256k variant shares the base rate). Without this, bare
   `k3-256k` priced to zero and bare `k3` fuzzy-matched the pricier
   `kimi-k3-fast` variant.
+- Map the highspeed subscription slugs (`kimi-for-coding-highspeed` and
+  `kimi-code/kimi-for-coding-highspeed`) to
+  `moonshotai/kimi-k2.7-code-highspeed`: Moonshot's platform lists the tier at
+  exactly twice the k2.7-code rates ($1.90/$8.00/$0.38 per million
+  input/output/cache-read). The `moonshotai/` spelling is load-bearing:
+  LiteLLM carries the base model as `moonshot/kimi-k2.7-code`, so the
+  `moonshot/` spelling of the tier fuzzy-matches it once the live catalog
+  merges, silently billing the 2x tier at 1x online while offline reports
+  stay correct. `moonshotai/` resolves exactly in models.dev (embedded and
+  live) and contains no LiteLLM key, so the suffix cannot be stripped.
 
 Primary owners: `rust/adapters/kimi/src/{paths,parser,loader}.rs`.
 
@@ -335,12 +377,27 @@ next changes.
 ## Antigravity Source
 
 Origins: personal heuristic `1c1cbfd0`, `925413c9`, `6a0db490`, `51c15779`;
-retired in favor of upstream #1677.
+retired in favor of upstream #1677; registry-id mappings `918ff024`.
 
 - Upstream's native adapter reads real token counts from
   `${ANTIGRAVITY_DATA_DIR:-~/.gemini/antigravity-cli}` conversation databases
   and is now the only implementation. Keep it and its rows in unified
   all-agent reports and `--last`.
+- Personal maps two registry ids upstream leaves as placeholders
+  (`rust/adapters/antigravity/src/parser.rs`). Usage blobs carry a numeric
+  model id that overrides the chat model when naming an event; ids without a
+  `model_name_from_id` arm surface as `model_placeholder_m{N}` and price at
+  zero. Id `1149` is `gemini-3.5-flash-high` (its records carry
+  "Gemini 3.5 Flash (High)" labels; the placeholder joins the m132/m133
+  normalize arm), and id `1050` is `gemini-3.1-flash-lite`, the small model
+  Antigravity calls once per conversation for background steps — identified by
+  joining each usage's message id against the Antigravity CLI request logs,
+  which record the served model per response id.
+- Personal also adds the `Gemini 3.5 Flash (High/Medium/Low)` display-name
+  effort arms to `normalize_antigravity_model` (upstream has them only for
+  3.6+), so text-named and id-named turns of the same model land on one
+  model id.
+- Drop both when upstream adds equivalent id mappings.
 - Keep the CLI, configuration schema, help, tests, and user-facing documentation
   for the adapter aligned.
 - The heuristic-era `antigravity-analysis/` scripts and blueprint were removed;
