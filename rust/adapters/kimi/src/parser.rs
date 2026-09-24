@@ -23,6 +23,8 @@ const DEFAULT_MODEL: &str = "kimi-for-coding";
 const DEFAULT_PROVIDER: &str = "moonshot";
 const KIMI_FOR_CODING_K2_6_CUTOFF_MS: i64 = 1_776_698_890_072;
 
+const KIMI_FOR_CODING_HIGHSPEED_PRICING_MODEL: &str = "moonshotai/kimi-k2.7-code-highspeed";
+
 /// Kimi `config.json` document, used to read the configured display model.
 #[derive(Debug, Deserialize)]
 struct KimiConfig {
@@ -512,6 +514,15 @@ fn model_candidates(entry: &KimiUsageEntry) -> Vec<String> {
     if is_kimi_for_coding_migrating_slug(&entry.model) {
         candidates.push(kimi_for_coding_pricing_model(entry.timestamp).to_string());
     }
+    if is_kimi_for_coding_highspeed_slug(&entry.model) {
+        // The subscription's highspeed tier serves kimi-k2.7-code-highspeed at
+        // twice the standard kimi-k2.7-code rates. The slug names no version,
+        // so the fuzzy scan cannot reach the catalog id from it, and the
+        // `moonshotai/` spelling is required: LiteLLM carries the base model
+        // as `moonshot/kimi-k2.7-code`, which that spelling would fuzzy-match
+        // online and bill at 1x instead of the tier's 2x.
+        candidates.push(KIMI_FOR_CODING_HIGHSPEED_PRICING_MODEL.to_string());
+    }
     if is_kimi_k3_slug(&entry.model) {
         // K3 pricing lives under the base `moonshot/kimi-k3` id; the kimi-code
         // slugs (`k3`, `k3-256k`, `kimi-code/k3*`) name the same model at
@@ -534,6 +545,13 @@ fn is_kimi_for_coding_migrating_slug(model: &str) -> bool {
     matches!(
         model.trim().to_ascii_lowercase().as_str(),
         "kimi-for-coding" | "kimi-code/kimi-for-coding"
+    )
+}
+
+fn is_kimi_for_coding_highspeed_slug(model: &str) -> bool {
+    matches!(
+        model.trim().to_ascii_lowercase().as_str(),
+        "kimi-for-coding-highspeed" | "kimi-code/kimi-for-coding-highspeed"
     )
 }
 
@@ -676,6 +694,49 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn prices_kimi_for_coding_highspeed_at_the_k2_7_code_highspeed_rate() {
+        let pricing = PricingMap::load_embedded();
+        let usage = TokenUsageRaw {
+            input_tokens: 100,
+            output_tokens: 50,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 10,
+            speed: None,
+            cache_creation: None,
+        };
+        let now = TimestampMs::from_millis(1_789_910_724_451);
+        for slug in [
+            "kimi-for-coding-highspeed",
+            "kimi-code/kimi-for-coding-highspeed",
+        ] {
+            let entry = KimiUsageEntry {
+                timestamp: now,
+                timestamp_text: "2026-09-20T13:25:24.451Z".to_string(),
+                session_id: "session-a".to_string(),
+                stream_id: MAIN_STREAM_ID.to_string(),
+                model: slug.to_string(),
+                message_id: Some("msg-highspeed".to_string()),
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                cache_creation_tokens: usage.cache_creation_input_tokens,
+                cache_read_tokens: usage.cache_read_input_tokens,
+                extra_total_tokens: 0,
+            };
+            let cost = calculate_kimi_cost(&entry, CostMode::Calculate, &pricing, usage);
+            // moonshotai/kimi-k2.7-code-highspeed: $1.9/M input, $8/M output,
+            // $0.38/M cache read; 100*1.9e-6 + 50*8e-6 + 10*0.38e-6 = 0.0005938
+            assert!(
+                (cost - 0.0005938).abs() < 1e-12,
+                "{slug} should price at the kimi-k2.7-code-highspeed rate, got {cost}"
+            );
+            assert!(
+                missing_kimi_pricing(&entry, CostMode::Calculate, &pricing, usage).is_none(),
+                "{slug} should not report missing pricing"
+            );
+        }
+    }
+
     #[test]
     fn reads_config_toml_display_slug() {
         let fixture = fs_fixture!({
