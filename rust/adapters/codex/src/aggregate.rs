@@ -596,7 +596,7 @@ fn add_deduped_event_to_groups(
         return Ok(());
     };
     let group = groups.entry(period).or_default();
-    accumulate_codex_event_into_group(group, event, model, timestamp, false);
+    accumulate_codex_event_into_group(group, event, model, timestamp, None);
     Ok(())
 }
 
@@ -629,7 +629,7 @@ fn accumulate_codex_event_into_group(
     event: &CodexTokenUsageEvent,
     model: &str,
     timestamp: crate::TimestampMs,
-    record_service_tier: bool,
+    recorded_service_tier: Option<CodexServiceTier>,
 ) {
     group.input_tokens += event.input_tokens;
     group.cached_input_tokens += event.cached_input_tokens;
@@ -651,7 +651,7 @@ fn accumulate_codex_event_into_group(
         event,
         model,
         timestamp,
-        record_service_tier,
+        recorded_service_tier,
     );
 }
 
@@ -660,7 +660,7 @@ fn accumulate_codex_event_into_model_usage(
     event: &CodexTokenUsageEvent,
     model: &str,
     timestamp: crate::TimestampMs,
-    record_service_tier: bool,
+    recorded_service_tier: Option<CodexServiceTier>,
 ) {
     model_usage.input_tokens += event.input_tokens;
     model_usage.cached_input_tokens += event.cached_input_tokens;
@@ -690,28 +690,24 @@ fn accumulate_codex_event_into_model_usage(
             event,
             is_long_context,
         );
-        if record_service_tier {
-            let recorded_usage = match event.service_tier {
-                Some(CodexServiceTier::Standard) => {
-                    Some(&mut timestamped_usage.recorded_standard_usage)
-                }
-                Some(CodexServiceTier::Fast) => Some(&mut timestamped_usage.recorded_fast_usage),
-                None => None,
-            };
-            if let Some(recorded_usage) = recorded_usage {
-                accumulate_codex_event_into_usage_bucket(recorded_usage, event, is_long_context);
+        let recorded_usage = match recorded_service_tier {
+            Some(CodexServiceTier::Standard) => {
+                Some(&mut timestamped_usage.recorded_standard_usage)
             }
-        }
-    }
-    if record_service_tier {
-        let recorded_usage = match event.service_tier {
-            Some(CodexServiceTier::Standard) => Some(&mut model_usage.recorded_standard_usage),
-            Some(CodexServiceTier::Fast) => Some(&mut model_usage.recorded_fast_usage),
+            Some(CodexServiceTier::Fast) => Some(&mut timestamped_usage.recorded_fast_usage),
             None => None,
         };
         if let Some(recorded_usage) = recorded_usage {
             accumulate_codex_event_into_usage_bucket(recorded_usage, event, is_long_context);
         }
+    }
+    let recorded_usage = match recorded_service_tier {
+        Some(CodexServiceTier::Standard) => Some(&mut model_usage.recorded_standard_usage),
+        Some(CodexServiceTier::Fast) => Some(&mut model_usage.recorded_fast_usage),
+        None => None,
+    };
+    if let Some(recorded_usage) = recorded_usage {
+        accumulate_codex_event_into_usage_bucket(recorded_usage, event, is_long_context);
     }
     model_usage.is_fallback |= event.is_fallback_model;
 }
@@ -791,10 +787,7 @@ fn apply_recorded_usage_entries<'a>(
     let timezone = parse_tz(shared.timezone.as_deref()).or_else(|| Some(JiffTimeZone::system()));
     for (key, record) in records {
         let timestamp = crate::TimestampMs::from_millis(key.timestamp_ms);
-        let service_tier = record.service_tier.or_else(|| {
-            super::speed::is_personal_historical_fast_window(timestamp)
-                .then_some(CodexServiceTier::Fast)
-        });
+        let service_tier = super::speed::effective_service_tier(record.service_tier, timestamp);
         let Some(service_tier) = service_tier else {
             continue;
         };
@@ -1022,7 +1015,13 @@ pub fn aggregate_events(
         };
         let group = groups.entry(period).or_insert_with(CodexGroup::default);
         let model = crate::model_aliases::resolve_model_name(model);
-        accumulate_codex_event_into_group(group, event, model.as_ref(), timestamp, true);
+        accumulate_codex_event_into_group(
+            group,
+            event,
+            model.as_ref(),
+            timestamp,
+            super::speed::effective_service_tier(event.service_tier, timestamp),
+        );
     }
     Ok(groups)
 }
@@ -1062,6 +1061,46 @@ mod tests {
         CodexModelUsage, PricingMap, cli::CodexSpeed, model_aliases::set_model_aliases_for_tests,
         paths::CodexUsageSource,
     };
+
+    #[test]
+    fn prices_untiered_historical_fast_events_in_the_date_filtered_path() {
+        // `ccusage daily --since/--until` aggregates raw events instead of
+        // reading the group cache. Both paths must resolve the historical fast
+        // window the same way, or a date-filtered unified report prices
+        // pre-cutoff personal usage at 1x while `ccusage codex daily` uses 2x.
+        let event = |timestamp: &str| CodexTokenUsageEvent {
+            session_id: "session-1".to_string(),
+            timestamp: timestamp.to_string(),
+            model: Some("gpt-5.3-codex".to_string()),
+            input_tokens: 1_000_000,
+            cached_input_tokens: 0,
+            cache_creation_tokens: 0,
+            output_tokens: 0,
+            reasoning_output_tokens: 0,
+            total_tokens: 1_000_000,
+            is_fallback_model: false,
+            service_tier: None,
+        };
+
+        let groups = aggregate_events(
+            &[
+                event("2026-04-10T01:00:00.000Z"),
+                event("2026-05-10T01:00:00.000Z"),
+            ],
+            AgentReportKind::Daily,
+            Some("UTC"),
+        )
+        .unwrap();
+
+        let fast_tokens = |period: &str| {
+            groups[period].models["gpt-5.3-codex"]
+                .recorded_fast_usage
+                .input_tokens
+        };
+        // 2026-04-10 sits in a historical fast window, 2026-05-10 in the gap.
+        assert_eq!(fast_tokens("2026-04-10"), 1_000_000);
+        assert_eq!(fast_tokens("2026-05-10"), 0);
+    }
 
     #[test]
     fn selects_codex_period_for_each_report_kind() {

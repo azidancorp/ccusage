@@ -29,6 +29,19 @@ pub fn resolve_codex_speed(requested: CodexSpeed) -> CodexSpeedPolicy {
     }
 }
 
+/// The tier an event prices at: the tier Codex recorded, or Fast inside the
+/// historical windows where personal accounts were billed the fast multiplier
+/// without a recorded tier. Both aggregation paths resolve tiers through here
+/// so a cached run and a date-filtered run agree.
+pub(crate) fn effective_service_tier(
+    recorded: Option<CodexServiceTier>,
+    timestamp: crate::TimestampMs,
+) -> Option<CodexServiceTier> {
+    recorded.or_else(|| {
+        is_personal_historical_fast_window(timestamp).then_some(CodexServiceTier::Fast)
+    })
+}
+
 pub(crate) fn is_personal_historical_fast_window(timestamp: crate::TimestampMs) -> bool {
     let millis = timestamp.as_millis();
     (CODEX_FAST_COST_MULTIPLIER_START_MILLIS..CODEX_FAST_COST_MULTIPLIER_END_MILLIS)
