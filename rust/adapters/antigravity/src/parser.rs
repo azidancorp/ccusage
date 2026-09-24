@@ -866,6 +866,8 @@ fn model_name_from_id(model_id: u64) -> String {
         1071 => "gemini-3.6-flash-high".to_string(),
         1072 => "gemini-3.6-flash-medium".to_string(),
         1073 => "gemini-3.6-flash-low".to_string(),
+        1149 => "gemini-3.5-flash-high".to_string(),
+        1050 => "gemini-3.1-flash-lite".to_string(),
         1_000.. => format!("model_placeholder_m{}", model_id - 1_000),
         _ => format!("antigravity-model-{model_id}"),
     }
@@ -887,6 +889,9 @@ fn normalize_antigravity_model(raw: &str) -> Option<String> {
         "gemini 3.6 flash (high)" => Some("gemini-3.6-flash-high"),
         "gemini 3.6 flash (medium)" => Some("gemini-3.6-flash-medium"),
         "gemini 3.6 flash (low)" => Some("gemini-3.6-flash-low"),
+        "gemini 3.5 flash (high)" => Some("gemini-3.5-flash-high"),
+        "gemini 3.5 flash (medium)" => Some("gemini-3.5-flash-medium"),
+        "gemini 3.5 flash (low)" => Some("gemini-3.5-flash-low"),
         _ => None,
     };
     if let Some(model) = effort_variant {
@@ -925,9 +930,12 @@ fn normalize_antigravity_model(raw: &str) -> Option<String> {
         "model_placeholder_m18" | "model_placeholder_m84" | "model_placeholder_m47" => {
             "gemini-3-flash-preview"
         }
-        "model_placeholder_m132" | "model_placeholder_m133" => "gemini-3.5-flash-high",
+        "model_placeholder_m132" | "model_placeholder_m133" | "model_placeholder_m149" => {
+            "gemini-3.5-flash-high"
+        }
         "model_placeholder_m187" => "gemini-3.5-flash-extra-low",
         "model_placeholder_m20" => "gemini-3.5-flash-medium",
+        "model_placeholder_m50" => "gemini-3.1-flash-lite",
         "model_openai_gpt_oss_120b_medium" => "gpt-oss-120b-medium",
         "gemini-pro-default" | "gemini-pro-agent" => "gemini-3.1-pro",
         "gemini-3-flash-agent"
@@ -1542,6 +1550,18 @@ mod tests {
                 "model_placeholder_m73",
                 "Gemini 3.6 Flash (Low)",
                 "gemini-3.6-flash-low",
+            ),
+            (
+                1149,
+                "model_placeholder_m149",
+                "Gemini 3.5 Flash (High)",
+                "gemini-3.5-flash-high",
+            ),
+            (
+                1050,
+                "model_placeholder_m50",
+                "Gemini 3.1 Flash Lite",
+                "gemini-3.1-flash-lite",
             ),
         ];
 
