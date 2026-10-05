@@ -51,7 +51,13 @@ fn load_state_db_entries(db_path: &Path, shared: &SharedArgs) -> Vec<HermesEntry
         );
         return Vec::new();
     };
-    let Ok(mut statement) = connection.prepare(
+    // `cwd` is not in every Hermes schema; select NULL when it is missing.
+    let cwd = if has_column(&connection, "cwd") {
+        "cwd"
+    } else {
+        "NULL"
+    };
+    let Ok(mut statement) = connection.prepare(format!(
         "
             SELECT
                 id,
@@ -65,12 +71,13 @@ fn load_state_db_entries(db_path: &Path, shared: &SharedArgs) -> Vec<HermesEntry
                 cache_write_tokens,
                 reasoning_tokens,
                 estimated_cost_usd,
-                actual_cost_usd
+                actual_cost_usd,
+                {cwd}
             FROM sessions
             WHERE model IS NOT NULL
                 AND TRIM(model) != ''
         ",
-    ) else {
+    )) else {
         crate::debug_log(
             shared,
             format!(
@@ -102,6 +109,12 @@ fn load_state_db_entries(db_path: &Path, shared: &SharedArgs) -> Vec<HermesEntry
         }
     }
     entries
+}
+
+fn has_column(connection: &sqlite::Connection, column: &str) -> bool {
+    connection
+        .prepare("SELECT * FROM sessions LIMIT 0")
+        .is_ok_and(|statement| statement.column_names().iter().any(|name| name == column))
 }
 
 #[cfg(test)]
@@ -195,5 +208,33 @@ mod tests {
         assert_eq!(entries[0].extra_total_tokens, 10);
         assert_eq!(entries[0].message_count, Some(42));
         assert_eq!(entries[0].cost, 0.34);
+        assert_eq!(entries[0].cwd, None);
+    }
+
+    #[test]
+    fn records_session_cwd_when_the_schema_has_one() {
+        let fixture = fs_fixture!({});
+        let db_path = fixture.path("state.db");
+        create_state_db(&db_path);
+        sqlite::open(&db_path)
+            .unwrap()
+            .execute(
+                "
+                    ALTER TABLE sessions ADD COLUMN cwd TEXT;
+                    INSERT INTO sessions (id, source, model, started_at, input_tokens, cwd)
+                    VALUES ('session-1', 'cli', 'gpt-5', 1750000000, 100, '/work/project');
+                ",
+            )
+            .unwrap();
+
+        let pricing = PricingMap::load_embedded();
+        let shared = SharedArgs::default();
+        let entries = load_state_db_entries(&db_path, &shared)
+            .into_iter()
+            .map(|entry| to_loaded_entry(entry, None, &pricing))
+            .collect::<Vec<_>>();
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].cwd.as_deref(), Some("/work/project"));
     }
 }

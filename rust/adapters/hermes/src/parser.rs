@@ -18,6 +18,7 @@ pub(super) struct HermesEntry {
     reasoning_tokens: u64,
     message_count: u64,
     cost_usd: Option<f64>,
+    cwd: Option<String>,
 }
 
 pub(super) fn read_session_row(statement: &sqlite::Statement<'_>) -> Option<HermesEntry> {
@@ -38,6 +39,11 @@ pub(super) fn read_session_row(statement: &sqlite::Statement<'_>) -> Option<Herm
     let estimated_cost = read_non_negative_f64(statement, 10);
     let actual_cost = read_non_negative_f64(statement, 11);
     let cost_usd = actual_cost.or(estimated_cost);
+    let cwd = statement
+        .read::<Option<String>, _>(12)
+        .ok()
+        .flatten()
+        .filter(|cwd| !cwd.is_empty());
     if input_tokens == 0
         && output_tokens == 0
         && cache_read_tokens == 0
@@ -64,6 +70,7 @@ pub(super) fn read_session_row(statement: &sqlite::Statement<'_>) -> Option<Herm
         reasoning_tokens,
         message_count,
         cost_usd,
+        cwd,
     })
 }
 
@@ -161,7 +168,7 @@ pub(super) fn to_loaded_entry(
         is_sidechain: None,
     };
     LoadedEntry {
-        cwd: None,
+        cwd: entry.cwd.map(Arc::from),
         date: format_date_tz(entry.timestamp, tz),
         timestamp: entry.timestamp,
         project: Arc::from("hermes"),
@@ -261,6 +268,7 @@ mod tests {
                 reasoning_tokens: 50,
                 message_count: 1,
                 cost_usd: None,
+                cwd: None,
             };
 
             assert!(
@@ -290,6 +298,7 @@ mod tests {
             reasoning_tokens: 3_216,
             message_count: 72,
             cost_usd: Some(0.0),
+            cwd: None,
         };
 
         assert!(
@@ -318,6 +327,7 @@ mod tests {
             reasoning_tokens: 0,
             message_count: 1,
             cost_usd: Some(0.42),
+            cwd: None,
         };
 
         assert_eq!(calculate_hermes_cost(&entry, &pricing), 0.42);
@@ -335,6 +345,7 @@ mod tests {
             reasoning_tokens: 0,
             message_count: 1,
             cost_usd: None,
+            cwd: None,
         };
 
         let mut pricing = PricingMap::default();
@@ -377,6 +388,7 @@ mod tests {
             reasoning_tokens: 0,
             message_count: 1,
             cost_usd: None,
+            cwd: None,
         };
 
         assert!((calculate_hermes_cost(&entry, &pricing) - 0.44).abs() < 1e-12);
@@ -402,6 +414,7 @@ mod tests {
             reasoning_tokens: 0,
             message_count: 1,
             cost_usd: None,
+            cwd: None,
         };
 
         assert_eq!(
@@ -438,6 +451,7 @@ mod tests {
             reasoning_tokens: 0,
             message_count: 1,
             cost_usd: None,
+            cwd: None,
         };
 
         assert_eq!(
