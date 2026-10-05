@@ -15,3 +15,13 @@ test:
 # Remove Rust build artifacts untouched for N days (cargo-sweep, from the Nix dev shell)
 sweep days="30":
     cargo sweep --time {{days}}
+
+# Build the release binary and install a stable real-file copy (default
+# ~/.local/bin/ccusage) that cargo clean / sweep cannot break
+install bin="$HOME/.local/bin/ccusage":
+    CCUSAGE_INSTALL_BIN="{{bin}}" ../scripts/install-release.sh
+
+# Fast-forward the current branch from its tracking remote (e.g. origin/personal,
+# not upstream ccusage), rebuild, and reinstall the ccusage binary
+update:
+    ../scripts/install-release.sh --pull
