@@ -1,8 +1,11 @@
 use std::{
-    collections::HashSet,
-    env,
+    collections::{HashMap, HashSet},
+    env, fs,
     path::{Component, Path, PathBuf},
+    sync::Arc,
 };
+
+use serde::Deserialize;
 
 use crate::{Result, collect_files_with_extension};
 
@@ -14,6 +17,8 @@ pub(super) const KIMI_SUBAGENTS_DIR_NAME: &str = "subagents";
 pub(super) const KIMI_WIRE_FILE_NAME: &str = "wire.jsonl";
 pub(super) const KIMI_CONFIG_JSON_FILE_NAME: &str = "config.json";
 pub(super) const KIMI_CONFIG_TOML_FILE_NAME: &str = "config.toml";
+pub(super) const KIMI_WORKSPACES_FILE_NAME: &str = "workspaces.json";
+pub(super) const KIMI_CLI_METADATA_FILE_NAME: &str = "kimi.json";
 pub(super) const MAIN_STREAM_ID: &str = "main";
 
 #[derive(Debug, Clone)]
@@ -102,6 +107,71 @@ pub(super) fn root_from_wire_path(file_path: &Path) -> Option<PathBuf> {
             sessions_path.parent().map(Path::to_path_buf)
         })
         .last()
+}
+
+/// Kimi Code `workspaces.json`, mapping each `sessions/<workspace>` directory
+/// name to the working directory it was opened in.
+#[derive(Debug, Deserialize)]
+struct KimiWorkspaces {
+    #[serde(default)]
+    workspaces: HashMap<String, KimiWorkspace>,
+}
+
+#[derive(Debug, Deserialize)]
+struct KimiWorkspace {
+    root: Option<String>,
+}
+
+/// Kimi CLI `kimi.json`, listing work dirs whose sessions live under
+/// `sessions/<md5 of the path>`.
+#[derive(Debug, Deserialize)]
+struct KimiCliMetadata {
+    #[serde(default)]
+    work_dirs: Vec<KimiWorkDir>,
+}
+
+#[derive(Debug, Deserialize)]
+struct KimiWorkDir {
+    path: Option<String>,
+}
+
+/// Reads the workspace-directory-name to working-directory map for one Kimi
+/// data root, from Kimi Code's `workspaces.json` and Kimi CLI's `kimi.json`.
+pub(super) fn workspace_roots(root: &Path) -> HashMap<String, Arc<str>> {
+    let mut roots = HashMap::new();
+    if let Ok(content) = fs::read(root.join(KIMI_WORKSPACES_FILE_NAME))
+        && let Ok(workspaces) = serde_json::from_slice::<KimiWorkspaces>(&content)
+    {
+        roots.extend(
+            workspaces
+                .workspaces
+                .into_iter()
+                .filter_map(|(name, workspace)| {
+                    let root = workspace.root.filter(|root| !root.is_empty())?;
+                    Some((name, Arc::from(root)))
+                }),
+        );
+    }
+    if let Ok(content) = fs::read(root.join(KIMI_CLI_METADATA_FILE_NAME))
+        && let Ok(metadata) = serde_json::from_slice::<KimiCliMetadata>(&content)
+    {
+        roots.extend(metadata.work_dirs.into_iter().filter_map(|work_dir| {
+            let path = work_dir.path.filter(|path| !path.is_empty())?;
+            Some((format!("{:x}", md5::compute(&path)), Arc::from(path)))
+        }));
+    }
+    roots
+}
+
+/// Returns the Kimi data root and the `sessions/<workspace>` directory name a
+/// wire file lives under.
+pub(super) fn workspace_from_wire_path(file_path: &Path) -> Option<(PathBuf, String)> {
+    let root = root_from_wire_path(file_path)?;
+    let relative = file_path
+        .strip_prefix(root.join(KIMI_SESSIONS_DIR_NAME))
+        .ok()?;
+    let workspace = path_normal_components(relative).into_iter().next()?;
+    Some((root, workspace))
 }
 
 fn relative_wire_context(path: &Path) -> Option<KimiWireContext> {

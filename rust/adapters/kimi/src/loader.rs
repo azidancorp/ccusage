@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     LoadedEntry, PricingMap, Result, cli::SharedArgs, debug_log, parse_tz, read_files_parallel,
@@ -6,7 +6,7 @@ use crate::{
 
 use super::{
     parser::{kimi_entry_key, kimi_entry_to_loaded, read_wire_file},
-    paths::discover_wire_files,
+    paths::{discover_wire_files, workspace_from_wire_path, workspace_roots},
 };
 
 pub fn load_entries(shared: &SharedArgs, pricing: &PricingMap) -> Result<Vec<LoadedEntry>> {
@@ -32,16 +32,21 @@ fn load_entries_inner(shared: &SharedArgs, pricing: &PricingMap) -> Result<Vec<L
     });
     let mut entries = Vec::new();
     let mut seen = HashSet::new();
-    for file_entries in loaded {
+    let mut roots = HashMap::new();
+    for (file, file_entries) in files.iter().zip(loaded) {
+        let cwd = workspace_from_wire_path(file).and_then(|(root, workspace)| {
+            roots
+                .entry(root)
+                .or_insert_with_key(|root| workspace_roots(root))
+                .get(&workspace)
+                .cloned()
+        });
         for entry in file_entries {
             let key = kimi_entry_key(&entry);
             if seen.insert(key) {
-                entries.push(kimi_entry_to_loaded(
-                    entry,
-                    tz.as_ref(),
-                    shared.mode,
-                    pricing,
-                ));
+                let mut entry = kimi_entry_to_loaded(entry, tz.as_ref(), shared.mode, pricing);
+                entry.cwd = cwd.clone();
+                entries.push(entry);
             }
         }
     }
@@ -163,6 +168,35 @@ mod tests {
         assert_eq!(entries[0].data.message.usage.output_tokens, 76);
         assert_eq!(entries[0].data.message.usage.cache_read_input_tokens, 14848);
         assert_eq!(entries[0].data.message.usage.cache_creation_input_tokens, 0);
+    }
+
+    #[test]
+    fn records_cwd_from_kimi_code_workspaces() {
+        let fixture = fs_fixture!({
+            "workspaces.json": r#"{"version":1,"workspaces":{"wd_project_abc":{"root":"/work/project","name":"project"}}}"#,
+            "sessions/wd_project_abc/ses_a/agents/main/wire.jsonl": r#"{"type":"usage.record","model":"kimi-for-coding","usage":{"inputOther":10,"output":5},"usageScope":"turn","time":1782113184943}"#,
+            "sessions/wd_unknown/ses_b/agents/main/wire.jsonl": r#"{"type":"usage.record","model":"kimi-for-coding","usage":{"inputOther":20,"output":5},"usageScope":"turn","time":1782113184944}"#,
+        });
+        let _cleanup = EnvVarGuard::set(KIMI_DATA_DIR_ENV, fixture.root());
+        let entries = load_entries(&SharedArgs::default(), &PricingMap::load_embedded()).unwrap();
+
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].cwd.as_deref(), Some("/work/project"));
+        assert_eq!(entries[1].cwd, None);
+    }
+
+    #[test]
+    fn records_cwd_from_kimi_cli_work_dir_hashes() {
+        // md5("/work/project") names the Kimi CLI session group directory.
+        let fixture = fs_fixture!({
+            "kimi.json": r#"{"work_dirs":[{"path":"/work/project","kaos":"local","last_session_id":null}]}"#,
+            "sessions/c6d1d7e37329680cad59ac8dfc0c314d/session-a/wire.jsonl": r#"{"timestamp":1770983427.123,"message":{"type":"StatusUpdate","payload":{"token_usage":{"input_other":100,"output":50},"message_id":"msg-1"}}}"#,
+        });
+        let _cleanup = EnvVarGuard::set(KIMI_DATA_DIR_ENV, fixture.root());
+        let entries = load_entries(&SharedArgs::default(), &PricingMap::load_embedded()).unwrap();
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].cwd.as_deref(), Some("/work/project"));
     }
 
     #[test]

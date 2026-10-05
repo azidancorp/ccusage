@@ -51,6 +51,7 @@ jiff = { version = "0.2.37", default-features = false, features = [
 	"tzdb-zoneinfo",
 	"tzdb-bundle-platform",
 ] }
+md5 = "0.8.0"
 memchr = "2.8.3"
 # Inflate-only consumer of the deflated pricing snapshots build.rs embeds; the
 # compression side is a build-dependency of ccusage-core.
