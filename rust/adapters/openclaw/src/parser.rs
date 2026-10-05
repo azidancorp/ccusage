@@ -396,6 +396,7 @@ fn openclaw_entry_to_loaded_inner(
     let missing_pricing_model =
         missing_pricing_model_for_usage(Some(pricing_model), usage, entry.cost, mode, pricing);
     LoadedEntry {
+        cwd: None,
         date: format_date_tz(entry.timestamp, tz),
         timestamp: entry.timestamp,
         project: Arc::from("openclaw"),

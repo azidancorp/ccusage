@@ -58,9 +58,37 @@ pub struct SharedArgs {
     pub no_cost: bool,
     pub pricing_overrides: BTreeMap<String, PricingOverride>,
     pub pi_stores: Vec<NamedPiStore>,
+    /// Absolute project directory for the unified `--project` filter. Entries
+    /// whose recorded working directory is this directory or below it are kept.
+    pub project: Option<String>,
 }
 
 impl SharedArgs {
+    /// Whether an entry recorded in `cwd` passes the `--project` filter. Entries
+    /// without a recorded working directory only pass when no filter is set.
+    pub fn project_matches(&self, cwd: Option<&str>) -> bool {
+        let Some(project) = self.project.as_deref() else {
+            return true;
+        };
+        let Some(cwd) = cwd else {
+            return false;
+        };
+        let cwd = cwd.trim_end_matches(['/', '\\']);
+        cwd.strip_prefix(project)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '\\']))
+    }
+
+    /// The `~/.claude/projects` directory name Claude Code uses for the
+    /// `--project` directory: every non-alphanumeric character becomes `-`.
+    pub fn claude_project_slug(&self) -> Option<String> {
+        self.project.as_deref().map(|project| {
+            project
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                .collect()
+        })
+    }
+
     pub fn with_defaults() -> Self {
         Self {
             mode: CostMode::Auto,
@@ -325,7 +353,23 @@ impl CliConfig for NoConfig {}
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_date_bound;
+    use super::{SharedArgs, normalize_date_bound};
+
+    #[test]
+    fn project_filter_keeps_the_directory_and_its_children_only() {
+        let shared = SharedArgs {
+            project: Some("/work/app".to_string()),
+            ..SharedArgs::default()
+        };
+        assert!(shared.project_matches(Some("/work/app")));
+        assert!(shared.project_matches(Some("/work/app/")));
+        assert!(shared.project_matches(Some("/work/app/web")));
+        assert!(!shared.project_matches(Some("/work/app-old")));
+        assert!(!shared.project_matches(Some("/work")));
+        assert!(!shared.project_matches(None));
+        assert!(SharedArgs::default().project_matches(None));
+        assert_eq!(shared.claude_project_slug().as_deref(), Some("-work-app"));
+    }
 
     #[test]
     fn accepts_both_documented_formats() {

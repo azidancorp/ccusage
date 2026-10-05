@@ -73,6 +73,7 @@ fn to_loaded_entry(
         is_sidechain: None,
     };
     LoadedEntry {
+        cwd: None,
         date: format_date_tz(entry.timestamp, tz),
         timestamp: entry.timestamp,
         project: Arc::from("droid"),
@@ -224,6 +225,7 @@ mod tests {
     #[test]
     fn report_total_includes_thinking_tokens() {
         let entry = LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some("session-a".to_string()),
                 timestamp: "2026-05-01T01:02:03.000Z".to_string(),

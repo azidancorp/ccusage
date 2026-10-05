@@ -405,6 +405,7 @@ fn read_session_file_data_with_context(
             is_sidechain: None,
         };
         entries.push(LoadedEntry {
+            cwd: None,
             date: format_date_tz(timestamp, tz),
             timestamp,
             project: Arc::from(project.as_str()),

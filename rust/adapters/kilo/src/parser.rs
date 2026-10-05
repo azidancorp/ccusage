@@ -155,6 +155,7 @@ pub(super) fn message_value_to_entry(
     let missing_pricing_model =
         missing_kilo_pricing(&cost_data, provider.as_deref(), mode, pricing);
     Some(LoadedEntry {
+        cwd: None,
         date: format_date_tz(timestamp, tz),
         timestamp,
         project: Arc::from("kilo"),

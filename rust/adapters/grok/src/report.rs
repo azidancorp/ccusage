@@ -90,6 +90,7 @@ mod tests {
     ) -> LoadedEntry {
         let timestamp = TimestampMs::from_millis(millis);
         LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some(session_id.to_string()),
                 timestamp: format!("{date}T12:43:06.355Z"),

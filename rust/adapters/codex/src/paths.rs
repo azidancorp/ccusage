@@ -112,19 +112,38 @@ pub(super) fn filter_codex_usage_files(
     files: &[PathBuf],
     shared: &SharedArgs,
 ) -> Vec<PathBuf> {
-    let Some(eligibility) = CodexFileEligibility::from_shared(shared) else {
-        return files.to_vec();
-    };
+    let eligibility = CodexFileEligibility::from_shared(shared);
     files
         .iter()
         .filter(|file| {
-            eligibility.contains(
-                codex_file_date(sessions_dir, file),
-                file_modified_millis(file),
-            )
+            eligibility.is_none_or(|eligibility| {
+                eligibility.contains(
+                    codex_file_date(sessions_dir, file),
+                    file_modified_millis(file),
+                )
+            })
+        })
+        .filter(|file| {
+            shared.project.is_none() || shared.project_matches(session_cwd(file).as_deref())
         })
         .cloned()
         .collect()
+}
+
+/// Reads the working directory from the `session_meta` record that opens every
+/// Codex session file, for the unified `--project` filter.
+fn session_cwd(file: &Path) -> Option<String> {
+    use std::io::BufRead;
+
+    let mut first_line = String::new();
+    std::io::BufReader::new(fs::File::open(file).ok()?)
+        .read_line(&mut first_line)
+        .ok()?;
+    let record: serde_json::Value = serde_json::from_str(&first_line).ok()?;
+    if record.get("type")?.as_str()? != "session_meta" {
+        return None;
+    }
+    Some(record.get("payload")?.get("cwd")?.as_str()?.to_string())
 }
 
 #[derive(Clone, Copy)]

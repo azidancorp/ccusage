@@ -84,6 +84,7 @@ mod tests {
     #[test]
     fn includes_goose_reasoning_remainder_in_report_total() {
         let entry = LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some("session-a".to_string()),
                 timestamp: "2026-05-01T01:02:03.000Z".to_string(),

@@ -633,7 +633,7 @@ pub(super) fn load_agent_rows_cached(
         agent,
         kind,
         shared,
-        "all-agent-rows-v2",
+        "all-agent-rows-v3",
         &signature,
         || load_rows().map(CachedAgentRows::from),
     )?;
@@ -787,6 +787,7 @@ fn load_summary_agent_rows(
     let mut entries = load_entries()?;
     let detected = !entries.is_empty();
     filter_loaded_entries_by_date(&mut entries, shared);
+    filter_loaded_entries_by_project(&mut entries, shared);
     let summaries = summarize_entries(&entries, kind)?;
     Ok(AgentRows {
         rows: summary_rows(agent, summaries, false),
@@ -803,6 +804,7 @@ fn load_pi_format_agent_rows(
 ) -> Result<AgentRows> {
     let mut entries = pi::load_entries(shared, custom_path, Some(pricing))?;
     let detected = !entries.is_empty();
+    filter_loaded_entries_by_project(&mut entries, shared);
     let summaries = if kind == AgentReportKind::Session {
         filter_loaded_entries_by_date(&mut entries, shared);
         summarize_entry_sessions(&entries)?
@@ -848,6 +850,7 @@ fn filtered_pi_format_agent_rows(
 ) -> Result<AgentRows> {
     let detected = !entries.is_empty();
     filter_loaded_entries_by_date(&mut entries, shared);
+    filter_loaded_entries_by_project(&mut entries, shared);
     let summaries = pi::summarize_entries(&entries, kind)?;
     Ok(AgentRows {
         rows: summary_rows(agent, summaries, include_project_path),
@@ -856,8 +859,10 @@ fn filtered_pi_format_agent_rows(
 }
 
 fn load_claude_rows(kind: AgentReportKind, shared: &SharedArgs) -> Result<AgentRows> {
+    let project_slug = shared.claude_project_slug();
+    let project_filter = project_slug.as_deref();
     if kind == AgentReportKind::Session {
-        let entries = claude::load_entries(shared, None)?;
+        let entries = claude::load_entries(shared, project_filter)?;
         let detected = !entries.is_empty();
         let mut summaries = summarize_entry_sessions(&entries)?;
         filter_session_summaries(&mut summaries, shared);
@@ -867,13 +872,19 @@ fn load_claude_rows(kind: AgentReportKind, shared: &SharedArgs) -> Result<AgentR
         });
     }
 
-    let mut summaries = claude::load_daily_summaries(shared, None, false)?;
+    let mut summaries = claude::load_daily_summaries(shared, project_filter, false)?;
     let detected = !summaries.is_empty();
     filter_daily_summaries_by_date(&mut summaries, shared);
     Ok(AgentRows {
         rows: summary_rows("claude", summaries, false),
         detected,
     })
+}
+
+fn filter_loaded_entries_by_project(entries: &mut Vec<LoadedEntry>, shared: &SharedArgs) {
+    if shared.project.is_some() {
+        entries.retain(|entry| shared.project_matches(entry.cwd.as_deref()));
+    }
 }
 
 fn filter_daily_summaries_by_date(rows: &mut Vec<UsageSummary>, shared: &SharedArgs) {
@@ -892,7 +903,7 @@ fn load_codex_rows(
     shared: &SharedArgs,
     pricing: &PricingMap,
 ) -> Result<AgentRows> {
-    if shared.since.is_none() && shared.until.is_none() {
+    if shared.since.is_none() && shared.until.is_none() && shared.project.is_none() {
         let groups = codex::load_groups(shared, kind)?;
         let detected = !groups.is_empty();
         let speed = codex::resolve_codex_speed(CodexSpeed::Auto);
@@ -938,6 +949,7 @@ fn load_priced_summary_agent_rows(
 fn load_qwen_rows(kind: AgentReportKind, shared: &SharedArgs) -> Result<AgentRows> {
     let mut entries = qwen::load_entries(shared)?;
     let detected = !entries.is_empty() || qwen::has_data();
+    filter_loaded_entries_by_project(&mut entries, shared);
     if kind == AgentReportKind::Session {
         let mut summaries = qwen::summarize_entries(&entries, kind)?;
         filter_session_summaries(&mut summaries, shared);

@@ -406,6 +406,28 @@ fn parse_unified_report_arg(
     Ok(None)
 }
 
+/// Parses the unified `--project <dir>` filter, resolving the directory to the
+/// absolute path that agents record as their working directory.
+fn parse_project_arg(parser: &mut ArgParser, shared: &mut SharedArgs) -> Result<bool, String> {
+    if !matches!(parser.peek_name(), Some("-p" | "--project")) {
+        return Ok(false);
+    }
+    parser.next_flag()?;
+    let raw = parser.value_for("--project")?;
+    let path = std::path::Path::new(&raw);
+    let resolved = std::fs::canonicalize(path)
+        .or_else(|_| std::path::absolute(path))
+        .map_err(|error| format!("Invalid --project directory '{raw}': {error}"))?;
+    let resolved = resolved.to_string_lossy();
+    let trimmed = resolved.trim_end_matches(['/', '\\']);
+    shared.project = Some(if trimmed.is_empty() {
+        resolved.to_string()
+    } else {
+        trimmed.to_string()
+    });
+    Ok(true)
+}
+
 fn parse_all_command(
     parser: &mut ArgParser,
     mut shared: SharedArgs,
@@ -417,6 +439,9 @@ fn parse_all_command(
     let mut by_agent = initial_options.by_agent;
     while parser.peek().is_some() {
         if parse_unified_report_arg(parser, &mut sections, &mut by_agent)?.is_some() {
+            continue;
+        }
+        if parse_project_arg(parser, &mut shared)? {
             continue;
         }
         parse_shared_arg(parser, &mut shared)?;
@@ -448,6 +473,9 @@ fn parse_top_level_session_command(
         }
         if matches!(parser.peek(), Some("--with-models")) {
             parse_shared_arg(parser, &mut args.shared)?;
+            continue;
+        }
+        if parse_project_arg(parser, &mut args.shared)? {
             continue;
         }
         if parse_shared_arg_for_command(parser, &mut args.shared)? {

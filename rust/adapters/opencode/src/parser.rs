@@ -247,6 +247,7 @@ fn message_value_to_entry_inner(
         .clone()
         .unwrap_or_else(|| "unknown".to_string());
     Some(LoadedEntry {
+        cwd: None,
         date: format_date_tz(timestamp, tz),
         timestamp,
         project: Arc::from("opencode"),

@@ -450,6 +450,7 @@ pub(super) fn kimi_entry_to_loaded(
         is_sidechain: None,
     };
     LoadedEntry {
+        cwd: None,
         date: format_date_tz(entry.timestamp, tz),
         timestamp: entry.timestamp,
         project: Arc::from("kimi"),

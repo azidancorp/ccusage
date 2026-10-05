@@ -688,6 +688,7 @@ mod tests {
         };
         let timestamp = TimestampMs::from_millis(fixture.timestamp);
         LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some(fixture.session_id.to_string()),
                 timestamp: format_rfc3339_millis(timestamp),

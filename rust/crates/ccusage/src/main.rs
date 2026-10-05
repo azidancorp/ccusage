@@ -755,6 +755,7 @@ mod tests {
     #[test]
     fn builds_amp_daily_json_report() {
         let entry = LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some("thread-a".to_string()),
                 timestamp: "2026-05-01T01:02:03.000Z".to_string(),
@@ -840,6 +841,7 @@ mod tests {
     #[test]
     fn builds_pi_daily_json_report() {
         let entry = LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some("session-a".to_string()),
                 timestamp: "2026-04-22T01:02:03.000Z".to_string(),
@@ -902,6 +904,7 @@ mod tests {
     #[test]
     fn builds_opencode_daily_json_report() {
         let entry = LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some("opencode-session".to_string()),
                 timestamp: "2026-01-02T00:00:00.000Z".to_string(),

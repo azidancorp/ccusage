@@ -93,6 +93,10 @@
 			"default": "false"
 		},
 		{
+			"flags": "-p, --project <project>",
+			"description": "Only count usage whose recorded working directory is this directory or below it"
+		},
+		{
 			"flags": "-O, --offline",
 			"description": "Use cached pricing data where supported",
 			"default": "false"

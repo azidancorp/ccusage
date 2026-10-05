@@ -405,6 +405,7 @@ fn read_usage_file(
             }
         });
         let entry = LoadedEntry {
+            cwd: None,
             data,
             timestamp,
             date,
@@ -437,6 +438,7 @@ fn read_usage_file(
                 pricing,
             );
             advisor_entries.push(LoadedEntry {
+                cwd: None,
                 data: advisor_data,
                 timestamp,
                 date: entry.date.clone(),
@@ -1349,6 +1351,7 @@ mod tests {
 
     fn loaded_usage_entry(fixture: UsageEntryFixture) -> LoadedEntry {
         LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some("session-a".to_string()),
                 timestamp: "2026-03-29T07:00:00.000Z".to_string(),

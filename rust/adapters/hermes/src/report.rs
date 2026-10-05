@@ -76,6 +76,7 @@ mod tests {
     #[test]
     fn report_includes_message_count_and_reasoning_total() {
         let entry = LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some("session-1".to_string()),
                 timestamp: "2025-06-15T15:06:40.250Z".to_string(),

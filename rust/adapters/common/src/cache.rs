@@ -297,13 +297,14 @@ fn stable_shared_options(shared: &SharedArgs) -> String {
             .to_string()
     });
     format!(
-        "mode={:?}\noffline={}\nno_cost={}\nsince={:?}\nuntil={:?}\ntimezone={timezone:?}\npricing_overrides={:?}\nmodel_aliases={model_aliases:?}",
+        "mode={:?}\noffline={}\nno_cost={}\nsince={:?}\nuntil={:?}\ntimezone={timezone:?}\npricing_overrides={:?}\nmodel_aliases={model_aliases:?}\nproject={:?}",
         shared.mode,
         shared.offline,
         shared.no_cost,
         shared.since,
         shared.until,
         shared.pricing_overrides,
+        shared.project,
     )
 }
 

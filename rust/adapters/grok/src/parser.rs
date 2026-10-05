@@ -306,6 +306,7 @@ pub(super) fn parse_session_files(
                 is_sidechain: None,
             };
             entries.push(LoadedEntry {
+                cwd: None,
                 data,
                 timestamp: timestamp_ms,
                 date: format_date_tz(timestamp_ms, tz),

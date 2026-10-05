@@ -193,6 +193,7 @@ fn parse_line(
         is_sidechain: None,
     };
     Some(LoadedEntry {
+        cwd: None,
         data,
         timestamp,
         date: format_date_tz(timestamp, tz),
@@ -370,6 +371,7 @@ mod tests {
     #[test]
     fn entry_id_is_unambiguous_for_colon_fields() {
         let entry = LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some("session:1".to_string()),
                 timestamp: "2026-01-02T00:00:00.000Z".to_string(),

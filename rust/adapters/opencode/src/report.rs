@@ -185,6 +185,7 @@ mod tests {
     fn loaded_entry(session_id: &str, timestamp_millis: i64, input_tokens: u64) -> LoadedEntry {
         let timestamp = TimestampMs::from_millis(timestamp_millis);
         LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some(session_id.to_string()),
                 timestamp: format_rfc3339_millis(timestamp),

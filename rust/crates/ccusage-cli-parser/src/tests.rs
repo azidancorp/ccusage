@@ -547,6 +547,30 @@ fn parses_unified_sections_and_by_agent_flags() {
 }
 
 #[test]
+fn parses_unified_project_filter_as_absolute_directory() {
+    let dir = std::env::temp_dir();
+    let expected = std::fs::canonicalize(&dir).unwrap();
+    let expected = expected.to_string_lossy();
+    let with_slash = format!("{}/", dir.display());
+    for args in [
+        vec!["ccusage", "daily", "--project", with_slash.as_str()],
+        vec!["ccusage", "monthly", "-p", with_slash.as_str()],
+    ] {
+        let Some(Command::All(args)) = parse(&args).command else {
+            panic!("expected all-agent command");
+        };
+        assert_eq!(args.shared.project.as_deref(), Some(expected.as_ref()));
+    }
+    let Some(Command::All(args)) =
+        parse(&["ccusage", "session", "--project=/no/such/dir/"]).command
+    else {
+        panic!("expected all-agent session command");
+    };
+    assert_eq!(args.kind, AgentReportKind::Session);
+    assert_eq!(args.shared.project.as_deref(), Some("/no/such/dir"));
+}
+
+#[test]
 fn parses_root_sections_and_by_agent_flags_without_daily_token() {
     let cli = parse(&[
         "ccusage",

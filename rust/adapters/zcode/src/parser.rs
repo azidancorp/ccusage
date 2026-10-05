@@ -111,6 +111,7 @@ pub(super) fn row_to_entry(
     };
 
     Some(LoadedEntry {
+        cwd: None,
         data: UsageEntry {
             session_id: Some(row.session_id.clone()),
             timestamp: format_rfc3339_millis(timestamp),

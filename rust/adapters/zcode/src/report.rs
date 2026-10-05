@@ -82,6 +82,7 @@ mod tests {
     fn entry(session_id: &str, date: &str, millis: i64) -> LoadedEntry {
         let timestamp = TimestampMs::from_millis(millis);
         LoadedEntry {
+            cwd: None,
             data: UsageEntry {
                 session_id: Some(session_id.to_string()),
                 timestamp: format!("{date}T12:00:00.000Z"),
@@ -252,6 +253,7 @@ mod tests {
                 let date = timestamp.get(..10).unwrap().to_string();
                 let timestamp = parse_ts_timestamp(timestamp).unwrap();
                 LoadedEntry {
+                    cwd: None,
                     data: UsageEntry {
                         session_id: Some(session_id.to_string()),
                         timestamp: format_rfc3339_millis(timestamp),
