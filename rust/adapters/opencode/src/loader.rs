@@ -1,7 +1,8 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use jiff::tz::TimeZone as JiffTimeZone;
@@ -422,6 +423,8 @@ fn load_entries_from_database(
             );
             prepare_session_message_query(&connection, DateWindow::UNBOUNDED)
         });
+        // v2 message payloads do not carry `path.cwd`; the session row does.
+        let session_directories = session_directories(&connection);
         let mut v2_rows = 0;
         let mut v2_entries = 0;
         if let Some(mut statement) = statement {
@@ -455,11 +458,13 @@ fn load_entries_from_database(
                         {
                             continue;
                         }
-                        let Some(entry) = session_message_value_to_entry(
+                        let cwd = session_directories.get(&session_id).cloned();
+                        let Some(mut entry) = session_message_value_to_entry(
                             &data, id, session_id, created, tz, mode, pricing,
                         ) else {
                             continue;
                         };
+                        entry.cwd = cwd;
                         let session_key = entry.session_id.to_string();
                         v2_entries += 1;
                         message_sessions.insert(session_key);
@@ -641,6 +646,26 @@ fn table_columns(connection: &sqlite::Connection, table: &str) -> HashSet<String
     columns
 }
 
+fn session_directories(connection: &sqlite::Connection) -> HashMap<String, Arc<str>> {
+    let mut directories = HashMap::new();
+    if !table_columns(connection, "session_v2").contains("directory") {
+        return directories;
+    }
+    let Ok(mut statement) = connection.prepare("SELECT id, directory FROM session_v2") else {
+        return directories;
+    };
+    while let Ok(sqlite::State::Row) = statement.next() {
+        if let (Ok(id), Ok(directory)) = (
+            statement.read::<String, _>(0),
+            statement.read::<String, _>(1),
+        ) && !directory.is_empty()
+        {
+            directories.insert(id, Arc::from(directory));
+        }
+    }
+    directories
+}
+
 fn prepare_session_message_query(
     connection: &sqlite::Connection,
     window: DateWindow,
@@ -722,9 +747,14 @@ fn prepare_session_aggregate_query<'a>(
     } else {
         "NULL"
     };
+    let directory = if columns.contains("directory") {
+        "directory"
+    } else {
+        "NULL"
+    };
     let sql = format!(
         "SELECT id, time_created, cost, tokens_input, tokens_output, \
-         tokens_cache_read, tokens_cache_write, {reasoning}, {model} FROM {table}"
+         tokens_cache_read, tokens_cache_write, {reasoning}, {model}, {directory} FROM {table}"
     );
     connection.prepare(&sql).ok()
 }
@@ -767,6 +797,10 @@ fn load_session_aggregate_entries(
                 let cache_write_tokens = read_u64(&statement, 6);
                 let reasoning_tokens = read_u64(&statement, 7);
                 let model = statement.read::<String, _>(8).ok();
+                let directory = statement
+                    .read::<String, _>(9)
+                    .ok()
+                    .filter(|directory| !directory.is_empty());
                 let (model, provider) = parse_session_model(model.as_deref())
                     .unwrap_or_else(|| ("unknown".to_string(), "unknown".to_string()));
                 if let Some(entry) = session_value_to_entry(
@@ -781,6 +815,7 @@ fn load_session_aggregate_entries(
                         cache_read_tokens,
                         cache_write_tokens,
                         cost,
+                        directory,
                     },
                     context.tz,
                     context.mode,
@@ -1345,6 +1380,52 @@ mod tests {
             entries[0].data.message.id.as_deref(),
             Some("msg-v2-no-time-column")
         );
+    }
+
+    #[test]
+    fn records_cwd_from_message_path_and_v2_session_directory() {
+        let fixture = fs_fixture!({});
+        let db_path = fixture.path("opencode.db");
+        create_db_message(
+            &db_path,
+            "msg-legacy",
+            "legacy-session",
+            r#"{"providerID":"openai","modelID":"gpt-test","time":{"created":1767312000000},"tokens":{"input":1,"output":1},"path":{"cwd":"/work/legacy","root":"/work"}}"#,
+        );
+        create_db_session_message_table(&db_path, true);
+        insert_db_session_message(
+            &db_path,
+            "msg-v2",
+            "v2-session",
+            "assistant",
+            1_767_312_000_000,
+            r#"{"model":{"id":"gpt-test","providerID":"openai"},"time":{"created":1767312000000},"tokens":{"input":2,"output":3}}"#,
+            true,
+        );
+        let db = sqlite::open(&db_path).unwrap();
+        db.execute(
+            "CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT); \
+             INSERT INTO session_v2 VALUES ('v2-session', '/work/v2');",
+        )
+        .unwrap();
+
+        let entries = load_entries_from_directory(
+            fixture.root(),
+            &SharedArgs {
+                mode: CostMode::Display,
+                ..SharedArgs::default()
+            },
+        )
+        .unwrap();
+
+        let cwd = |id: &str| {
+            entries
+                .iter()
+                .find(|entry| entry.data.message.id.as_deref() == Some(id))
+                .and_then(|entry| entry.cwd.as_deref())
+        };
+        assert_eq!(cwd("msg-legacy"), Some("/work/legacy"));
+        assert_eq!(cwd("msg-v2"), Some("/work/v2"));
     }
 
     #[test]

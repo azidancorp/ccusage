@@ -40,6 +40,15 @@ pub struct OpenCodeMessage {
     session_id: Option<String>,
     #[serde(default, deserialize_with = "jsonl::lenient_f64")]
     cost: Option<f64>,
+    #[serde(default, deserialize_with = "jsonl::lenient_object")]
+    path: Option<OpenCodePath>,
+}
+
+/// Working-directory block carried by OpenCode assistant messages.
+#[derive(Debug, Default, Deserialize)]
+struct OpenCodePath {
+    #[serde(default, deserialize_with = "jsonl::non_empty_string")]
+    cwd: Option<String>,
 }
 
 /// Token usage block carried by OpenCode messages.
@@ -138,6 +147,7 @@ impl OpenCodeV2Message {
             id: Some(id),
             session_id: Some(session_id),
             cost: self.cost,
+            path: None,
         }
     }
 }
@@ -247,7 +257,11 @@ fn message_value_to_entry_inner(
         .clone()
         .unwrap_or_else(|| "unknown".to_string());
     Some(LoadedEntry {
-        cwd: None,
+        cwd: value
+            .path
+            .as_ref()
+            .and_then(|path| path.cwd.as_deref())
+            .map(Arc::from),
         date: format_date_tz(timestamp, tz),
         timestamp,
         project: Arc::from("opencode"),
@@ -289,6 +303,7 @@ pub(crate) struct OpenCodeSessionAggregate {
     pub(crate) cache_read_tokens: u64,
     pub(crate) cache_write_tokens: u64,
     pub(crate) cost: Option<f64>,
+    pub(crate) directory: Option<String>,
 }
 
 pub(crate) fn session_value_to_entry(
@@ -325,6 +340,9 @@ pub(crate) fn session_value_to_entry(
         id: Some(format!("session:{}", aggregate.session_id)),
         session_id: Some(aggregate.session_id),
         cost: aggregate.cost,
+        path: Some(OpenCodePath {
+            cwd: aggregate.directory,
+        }),
     };
     message_value_to_entry_inner(
         &value,
@@ -792,6 +810,7 @@ mod tests {
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
                 cost: None,
+                directory: None,
             },
             None,
             CostMode::Calculate,
