@@ -97,6 +97,7 @@ mod tests {
     use super::*;
     use crate::parser::test_support::{
         UsageFixture, create_database, metadata_blob, step_metadata_blob, trajectory_metadata_blob,
+        trajectory_workspace_blob,
     };
 
     fn shared(single_thread: bool) -> SharedArgs {
@@ -634,6 +635,35 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].date, "2026-05-09");
         assert_eq!(entries[0].data.timestamp, "2026-05-09T04:13:20.456Z");
+    }
+
+    #[test]
+    fn records_cwd_from_trajectory_workspace_uri() {
+        let fixture = Fixture::new();
+        create_database(
+            &fixture.path("conversations/session.db"),
+            &[(
+                1,
+                metadata_blob(
+                    Some("gemini-3-pro"),
+                    Some(UsageFixture {
+                        input_tokens: 2,
+                        total_output_tokens: 3,
+                        visible_output_tokens: 3,
+                        ..UsageFixture::default()
+                    }),
+                    Some((1_778_000_000, 0)),
+                    &[],
+                ),
+            )],
+            &[],
+            &[trajectory_workspace_blob("file:///work/my%20project")],
+        );
+
+        let entries = load_from_fixture(&fixture, true);
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].cwd.as_deref(), Some("/work/my project"));
     }
 
     #[test]

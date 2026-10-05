@@ -32,6 +32,7 @@ pub(super) struct AntigravityUsageEvent {
     pub(super) identities: Vec<String>,
     timestamp_rank: u8,
     message_id_rank: u8,
+    cwd: Option<Arc<str>>,
 }
 
 #[derive(Debug, Default)]
@@ -166,7 +167,7 @@ pub(super) fn parse_sqlite_file(path: &Path) -> Result<Option<Vec<AntigravityUsa
         .and_then(|stem| stem.to_str())
         .unwrap_or("unknown")
         .to_string();
-    let trajectory_timestamp = read_trajectory_timestamp(&connection, path)?;
+    let (trajectory_timestamp, cwd) = read_trajectory_metadata(&connection, path)?;
     let generation_rows = read_generation_rows(&connection, path)?;
     let step_rows = read_step_rows(&connection, path)?;
     let generation_model = generation_rows.iter().rev().find_map(|(_, metadata)| {
@@ -283,6 +284,10 @@ pub(super) fn parse_sqlite_file(path: &Path) -> Result<Option<Vec<AntigravityUsa
                 },
             );
         }
+    }
+    let cwd = cwd.map(Arc::<str>::from);
+    for event in &mut events {
+        event.cwd.clone_from(&cwd);
     }
     Ok(Some(events))
 }
@@ -407,12 +412,14 @@ fn read_step_rows(
     Ok(rows)
 }
 
-fn read_trajectory_timestamp(
+/// Reads the conversation's start timestamp and workspace directory from the
+/// first trajectory metadata row that carries each.
+fn read_trajectory_metadata(
     connection: &sqlite::Connection,
     path: &Path,
-) -> Result<Option<TimestampMs>> {
+) -> Result<(Option<TimestampMs>, Option<String>)> {
     if !table_exists(connection, "trajectory_metadata_blob", path)? {
-        return Ok(None);
+        return Ok((None, None));
     }
     let mut statement = connection
         .prepare("SELECT data FROM trajectory_metadata_blob ORDER BY rowid ASC")
@@ -423,6 +430,7 @@ fn read_trajectory_timestamp(
             ))
         })?;
     let mut timestamp = None;
+    let mut workspace = None;
     while let sqlite::State::Row = statement.next().map_err(|error| {
         cli_error(format!(
             "Failed to iterate Antigravity trajectory metadata in '{}': {error}",
@@ -444,8 +452,11 @@ fn read_trajectory_timestamp(
         if timestamp.is_none() {
             timestamp = candidate;
         }
+        if workspace.is_none() {
+            workspace = parse_trajectory_workspace(&blob);
+        }
     }
-    Ok(timestamp)
+    Ok((timestamp, workspace))
 }
 
 fn table_exists(connection: &sqlite::Connection, table: &str, path: &Path) -> Result<bool> {
@@ -557,6 +568,7 @@ fn append_usage_event(
         identities,
         timestamp_rank,
         message_id_rank,
+        cwd: None,
     });
 }
 
@@ -717,6 +729,41 @@ fn parse_trajectory_timestamp(blob: &[u8]) -> ProtoResult<Option<TimestampMs>> {
         .map(parse_timestamp_message)
         .transpose()
         .map(Option::flatten)
+}
+
+/// Trajectory field 1 is the workspace; its field 1 is the folder as a
+/// `file://` URI. Field 7 repeats the URI. Non-`file` URIs yield `None`.
+fn parse_trajectory_workspace(blob: &[u8]) -> Option<String> {
+    let fields = decode_fields(blob).ok()?;
+    field_bytes(&fields, 1)
+        .and_then(|workspace| field_text(&decode_fields(workspace).ok()?, 1))
+        .or_else(|| field_text(&fields, 7))
+        .as_deref()
+        .and_then(file_uri_to_path)
+}
+
+fn file_uri_to_path(uri: &str) -> Option<String> {
+    let encoded = uri.strip_prefix("file://")?.as_bytes();
+    let mut decoded = Vec::with_capacity(encoded.len());
+    let mut index = 0;
+    while index < encoded.len() {
+        let byte = encoded[index];
+        let escaped = (byte == b'%')
+            .then(|| encoded.get(index + 1..index + 3))
+            .flatten()
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        if let Some(escaped) = escaped {
+            decoded.push(escaped);
+            index += 3;
+        } else {
+            decoded.push(byte);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded)
+        .ok()
+        .filter(|path| path.starts_with('/'))
 }
 
 fn parse_timestamp_message(blob: &[u8]) -> ProtoResult<Option<TimestampMs>> {
@@ -1012,7 +1059,7 @@ pub(super) fn event_to_loaded(
         is_sidechain: None,
     };
     LoadedEntry {
-        cwd: None,
+        cwd: event.cwd,
         date: format_date_tz(event.timestamp, timezone),
         timestamp: event.timestamp,
         project: Arc::from("antigravity"),
@@ -1319,6 +1366,14 @@ pub(super) mod test_support {
         let timestamp = timestamp_blob(seconds, nanos);
         let mut metadata = Vec::new();
         field_bytes(2, &timestamp, &mut metadata);
+        metadata
+    }
+
+    pub(crate) fn trajectory_workspace_blob(uri: &str) -> Vec<u8> {
+        let mut workspace = Vec::new();
+        field_bytes(1, uri.as_bytes(), &mut workspace);
+        let mut metadata = Vec::new();
+        field_bytes(1, &workspace, &mut metadata);
         metadata
     }
 
