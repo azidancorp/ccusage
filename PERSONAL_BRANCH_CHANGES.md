@@ -374,6 +374,34 @@ and `rust/crates/ccusage-terminal/src/table.rs` (date layout). The
 it is not discoverable in help even though it parses; add it there when the flag
 next changes.
 
+## Unified Project Filter
+
+- `ccusage daily|weekly|monthly|session -p, --project <dir>` keeps only usage
+  whose recorded working directory is `<dir>` or below it, across every agent.
+  The parser resolves `<dir>` to an absolute path (canonical when it exists, so
+  `--project .` works; a folder that has since been renamed or deleted can still
+  be named by its old path).
+- `LoadedEntry::cwd` carries the source-recorded directory; the unified loader
+  drops entries without one while the filter is set. Sources: OpenCode
+  `path.cwd` / `session_v2.directory`, pi/omp `session` record `cwd`, Hermes
+  `sessions.cwd`, Kimi Code `workspaces.json` roots and Kimi CLI
+  `md5(work_dir)` session folders mapped through `kimi.json` (adds the `md5`
+  crate), Antigravity trajectory workspace URI. Claude filters by its
+  `~/.claude/projects/<slug>` directory (exact directory only, no
+  subdirectories); Codex skips session files whose `session_meta.cwd` does not
+  match and bypasses its grouped cache.
+- Not wired (no local data on this machine): Gemini, Qwen, Goose, Copilot,
+  Droid, Kilo, Codebuff, Amp, OpenClaw, Grok, ZCode. Their entries carry
+  `cwd: None`, so they drop out of `--project` reports.
+- The project is part of the unified row cache key; that cache's discriminator
+  moved to `all-agent-rows-v3`.
+
+Primary owners: `rust/crates/ccusage-cli/src/types.rs`
+(`SharedArgs::project_matches` / `claude_project_slug`),
+`rust/crates/ccusage-cli-parser/src/parser.rs` (`parse_project_arg`),
+`rust/crates/ccusage-adapter-all/src/loader.rs`, and
+`rust/adapters/codex/src/paths.rs` (`session_cwd`).
+
 ## Antigravity Source
 
 Origins: personal heuristic `1c1cbfd0`, `925413c9`, `6a0db490`, `51c15779`;
