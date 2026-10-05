@@ -38,6 +38,7 @@ in
             cargo-edit
             cargo-insta
             cargo-llvm-cov
+            cargo-sweep
             pkg-config
             openssl
             config.treefmt.build.wrapper

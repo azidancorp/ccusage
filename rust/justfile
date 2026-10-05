@@ -11,3 +11,7 @@ default:
 # Run the Rust workspace tests
 test:
     cargo test --workspace
+
+# Remove Rust build artifacts untouched for N days (cargo-sweep, from the Nix dev shell)
+sweep days="30":
+    cargo sweep --time {{days}}
