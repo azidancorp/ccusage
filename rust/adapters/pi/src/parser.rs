@@ -31,6 +31,8 @@ struct PiLine {
     parent_session: Option<String>,
     #[serde(default, deserialize_with = "jsonl::non_empty_string")]
     id: Option<String>,
+    #[serde(default, deserialize_with = "jsonl::non_empty_string")]
+    cwd: Option<String>,
     message: Option<PiMessage>,
 }
 
@@ -313,6 +315,7 @@ fn read_session_file_data_with_context(
     let project = context.project(path);
     let session_id = extract_session_id(path);
     let header = parse_session_header(&content);
+    let cwd = parse_session_cwd(&content).map(Arc::<str>::from);
     // Usable pi lines carry token counts under a `usage` key nested in a
     // `message` object, so require both substrings before JSON parsing.
     let prefilter = LinePrefilter::all(&[br#""usage""#, br#""message""#]);
@@ -405,7 +408,7 @@ fn read_session_file_data_with_context(
             is_sidechain: None,
         };
         entries.push(LoadedEntry {
-            cwd: None,
+            cwd: cwd.clone(),
             date: format_date_tz(timestamp, tz),
             timestamp,
             project: Arc::from(project.as_str()),
@@ -558,6 +561,17 @@ fn parse_session_header(content: &[u8]) -> Option<PiSessionHeader> {
             .as_deref()
             .and_then(crate::parse_ts_timestamp),
     })
+}
+
+/// Reads `cwd` from the session record. pi writes it on the first line; omp
+/// puts a `title` record ahead of it, so look a few lines in.
+fn parse_session_cwd(content: &[u8]) -> Option<String> {
+    content
+        .split(|byte| *byte == b'\n')
+        .take(4)
+        .filter_map(|line| serde_json::from_slice::<PiLine>(line).ok())
+        .find(|line| line.r#type.as_deref() == Some("session"))?
+        .cwd
 }
 
 fn is_pi_message_usage(record: &PiLine) -> bool {
@@ -990,6 +1004,25 @@ mod tests {
             entry_id(&entries[1]),
             "one identity, so the loader's first-wins dedupe drops the copy"
         );
+    }
+
+    #[test]
+    fn records_session_cwd_after_a_leading_title_record() {
+        let fixture = fs_fixture!({
+            "sessions/project-a/agent_session-a.jsonl": concat!(
+                r#"{"type":"title","v":1,"title":"t"}"#,
+                "\n",
+                r#"{"type":"session","version":3,"id":"s","timestamp":"2026-09-20T10:52:35.000Z","cwd":"/work/project-a"}"#,
+                "\n",
+                r#"{"type":"message","id":"aaa","timestamp":"2026-09-20T10:52:35.523Z","message":{"role":"assistant","model":"gpt-5","usage":{"input":100,"output":200}}}"#,
+            ),
+        });
+        let file = fixture.path("sessions/project-a/agent_session-a.jsonl");
+
+        let entries = read_session_file(&file, None, CostMode::Display, None).unwrap();
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].cwd.as_deref(), Some("/work/project-a"));
     }
 
     #[test]
