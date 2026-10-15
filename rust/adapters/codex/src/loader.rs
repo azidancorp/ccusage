@@ -4,6 +4,7 @@ use std::{
 };
 
 use compact_str::CompactString;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     CodexTokenUsageEvent, Result, chunk_file_indexes_by_size, cli::SharedArgs, fast::FxHashMap,
@@ -17,6 +18,7 @@ use super::{
         CodexUsageSource, codex_usage_sources, collect_codex_usage_files,
         collect_deduped_codex_usage_files,
     },
+    replay::CodexReplayPlan,
 };
 
 pub fn load_codex_events_from_directory(
@@ -24,7 +26,9 @@ pub fn load_codex_events_from_directory(
     single_thread: bool,
 ) -> Result<Vec<CodexTokenUsageEvent>> {
     let files = collect_codex_usage_files(sessions_dir);
-    let mut events = read_codex_session_files_cached(sessions_dir, &files, single_thread);
+    let replay_plan = CodexReplayPlan::new([(sessions_dir, files.as_slice())], single_thread);
+    let mut events =
+        read_codex_events_from_files(sessions_dir, &files, single_thread, &replay_plan);
     dedupe_codex_events(&mut events);
     Ok(events)
 }
@@ -65,7 +69,10 @@ fn load_codex_events_from_sources_with_files(
             return load_codex_events_from_directory_with_shared(&source.dir, shared);
         }
         let files = collect_codex_usage_files(&source.dir);
-        let mut events = read_codex_session_files_cached(&source.dir, &files, single_thread);
+        let replay_plan =
+            CodexReplayPlan::new([(source.dir.as_path(), files.as_slice())], single_thread);
+        let mut events =
+            read_codex_events_from_files(&source.dir, &files, single_thread, &replay_plan);
         dedupe_codex_events(&mut events);
         return Ok((events, false));
     }
@@ -81,9 +88,29 @@ fn load_codex_events_from_sources_with_files(
             )
         })
         .collect::<Vec<_>>();
+    let replay_plan = if shared.is_some_and(has_date_bounds) {
+        CodexReplayPlan::for_bounded_files(
+            groups
+                .iter()
+                .zip(&files_by_group)
+                .map(|(group, files)| (group.dir.as_path(), files.as_slice())),
+            groups
+                .iter()
+                .map(|group| (group.dir.as_path(), group.files.as_slice())),
+            single_thread,
+        )
+    } else {
+        CodexReplayPlan::new(
+            groups
+                .iter()
+                .map(|group| (group.dir.as_path(), group.files.as_slice())),
+            single_thread,
+        )
+    };
     let mut events = Vec::new();
     for (group, files) in groups.into_iter().zip(files_by_group) {
-        let mut source_events = read_codex_session_files_cached(&group.dir, &files, single_thread);
+        let mut source_events =
+            read_codex_events_from_files(&group.dir, &files, single_thread, &replay_plan);
         events.append(&mut source_events);
     }
     dedupe_codex_events(&mut events);
@@ -101,7 +128,17 @@ fn load_codex_events_from_directory_with_shared(
 ) -> Result<(Vec<CodexTokenUsageEvent>, bool)> {
     let all_files = collect_codex_usage_files(sessions_dir);
     let files = paths::filter_codex_usage_files(sessions_dir, &all_files, shared);
-    let mut events = read_codex_session_files_cached(sessions_dir, &files, shared.single_thread);
+    let replay_plan = if has_date_bounds(shared) {
+        CodexReplayPlan::for_bounded_files(
+            [(sessions_dir, files.as_slice())],
+            [(sessions_dir, all_files.as_slice())],
+            shared.single_thread,
+        )
+    } else {
+        CodexReplayPlan::new([(sessions_dir, all_files.as_slice())], shared.single_thread)
+    };
+    let mut events =
+        read_codex_events_from_files(sessions_dir, &files, shared.single_thread, &replay_plan);
     dedupe_codex_events(&mut events);
     let detected = if has_date_bounds(shared) {
         !all_files.is_empty()
@@ -111,33 +148,61 @@ fn load_codex_events_from_directory_with_shared(
     Ok((events, detected))
 }
 
-fn has_date_bounds(shared: &SharedArgs) -> bool {
-    shared.since.is_some() || shared.until.is_some()
-}
-
-fn read_codex_session_files_cached(
+fn read_codex_events_from_files(
     sessions_dir: &Path,
     files: &[PathBuf],
     single_thread: bool,
+    replay_plan: &CodexReplayPlan,
 ) -> Vec<CodexTokenUsageEvent> {
+    // The per-file cache holds every event a file records; copied fork history
+    // depends on the parent log, so it is dropped after loading instead.
     ccusage_adapter_common::cache::load_file_rows_with_cache(
         "codex",
-        "codex-events-personal-v6",
+        "codex-file-events-personal-v7",
         files,
         |misses| {
-            if single_thread {
+            let events = if single_thread {
                 misses
                     .iter()
                     .map(|file| read_codex_session_file(sessions_dir, file))
                     .collect()
             } else {
-                read_codex_session_files_parallel_by_file(sessions_dir, misses)
-            }
+                read_codex_session_files_parallel(sessions_dir, misses)
+            };
+            misses
+                .iter()
+                .zip(events)
+                .map(|(path, events)| {
+                    vec![CachedCodexFileEvents {
+                        path: path.clone(),
+                        events,
+                    }]
+                })
+                .collect()
         },
     )
+    .into_iter()
+    .flat_map(|file| {
+        let mut filter = replay_plan.filter(&file.path);
+        file.events
+            .into_iter()
+            .filter(|event| filter.keeps(event))
+            .collect::<Vec<_>>()
+    })
+    .collect()
 }
 
-fn read_codex_session_files_parallel_by_file(
+#[derive(Clone, Serialize, Deserialize)]
+struct CachedCodexFileEvents {
+    path: PathBuf,
+    events: Vec<CodexTokenUsageEvent>,
+}
+
+fn has_date_bounds(shared: &SharedArgs) -> bool {
+    shared.since.is_some() || shared.until.is_some()
+}
+
+fn read_codex_session_files_parallel(
     sessions_dir: &Path,
     files: &[PathBuf],
 ) -> Vec<Vec<CodexTokenUsageEvent>> {
@@ -1291,7 +1356,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_thread_spawn_subagent_token_history_for_personal_totals() {
+    fn skips_replayed_parent_token_history_in_thread_spawn_subagent_files() {
         let fixture = fs_fixture!({
             "2026-05-12T08-00-00-parent.jsonl": [
                 json!({
@@ -1370,7 +1435,7 @@ mod tests {
                     "payload": {"id": "parent-xyz"},
                 })
                 .to_string(),
-                // Replayed parent history: personal totals count every token_count line.
+                // replayed parent history — timestamps all at subagent creation time
                 json!({
                     "timestamp": "2026-05-12T08:03:00.000Z",
                     "type": "event_msg",
@@ -1470,8 +1535,8 @@ mod tests {
 
             assert_eq!(
                 events.len(),
-                6,
-                "expected 6 events (2 parent + 4 subagent token_count lines), got {} with single_thread={}",
+                4,
+                "expected 4 events (2 parent + 2 subagent real), got {} with single_thread={}",
                 events.len(),
                 single_thread
             );
@@ -1488,20 +1553,16 @@ mod tests {
                 .iter()
                 .filter(|e| e.session_id.contains("subagent"))
                 .collect();
-            assert_eq!(subagent_events.len(), 4);
-            assert_eq!(subagent_events[0].input_tokens, 1_000);
-            assert_eq!(subagent_events[0].output_tokens, 200);
-            assert_eq!(subagent_events[1].input_tokens, 500);
-            assert_eq!(subagent_events[1].output_tokens, 100);
-            assert_eq!(subagent_events[2].input_tokens, 100);
-            assert_eq!(subagent_events[2].output_tokens, 20);
-            assert_eq!(subagent_events[3].input_tokens, 50);
-            assert_eq!(subagent_events[3].output_tokens, 10);
+            assert_eq!(subagent_events.len(), 2);
+            assert_eq!(subagent_events[0].input_tokens, 100);
+            assert_eq!(subagent_events[0].output_tokens, 20);
+            assert_eq!(subagent_events[1].input_tokens, 50);
+            assert_eq!(subagent_events[1].output_tokens, 10);
         }
     }
 
     #[test]
-    fn counts_forked_from_id_token_history_for_personal_totals() {
+    fn skips_replayed_parent_token_history_in_forked_session_files() {
         let fixture = fs_fixture!({
             "2026-05-12T08-00-00-parent.jsonl": [
                 json!({
@@ -1572,7 +1633,7 @@ mod tests {
                     "payload": {"id": "parent-xyz"},
                 })
                 .to_string(),
-                // Replayed parent history: personal totals count every token_count line.
+                // replayed parent history with timestamps rewritten to fork creation time
                 json!({
                     "timestamp": "2026-05-12T08:03:00.000Z",
                     "type": "event_msg",
@@ -1650,8 +1711,8 @@ mod tests {
 
             assert_eq!(
                 events.len(),
-                5,
-                "expected 5 events (2 parent + 3 fork token_count lines), got {} with single_thread={}",
+                3,
+                "expected 3 events (2 parent + 1 fork real), got {} with single_thread={}",
                 events.len(),
                 single_thread
             );
@@ -1660,24 +1721,16 @@ mod tests {
                 .iter()
                 .filter(|event| event.session_id.contains("fork"))
                 .collect();
-            assert_eq!(fork_events.len(), 3);
-            assert_eq!(fork_events[0].input_tokens, 1_000);
-            assert_eq!(fork_events[0].cached_input_tokens, 100);
-            assert_eq!(fork_events[0].output_tokens, 200);
-            assert_eq!(fork_events[0].total_tokens, 1_200);
-            assert_eq!(fork_events[1].input_tokens, 500);
-            assert_eq!(fork_events[1].cached_input_tokens, 50);
-            assert_eq!(fork_events[1].output_tokens, 100);
-            assert_eq!(fork_events[1].total_tokens, 600);
-            assert_eq!(fork_events[2].input_tokens, 100);
-            assert_eq!(fork_events[2].cached_input_tokens, 10);
-            assert_eq!(fork_events[2].output_tokens, 20);
-            assert_eq!(fork_events[2].total_tokens, 120);
+            assert_eq!(fork_events.len(), 1);
+            assert_eq!(fork_events[0].input_tokens, 100);
+            assert_eq!(fork_events[0].cached_input_tokens, 10);
+            assert_eq!(fork_events[0].output_tokens, 20);
+            assert_eq!(fork_events[0].total_tokens, 120);
         }
     }
 
     #[test]
-    fn keeps_cumulative_baseline_while_counting_subagent_replay() {
+    fn keeps_cumulative_baseline_when_skipping_subagent_replay() {
         let fixture = fs_fixture!({
             "2026-05-12T08-03-00-subagent.jsonl": [
                 json!({
@@ -1750,23 +1803,15 @@ mod tests {
 
         let events = load_codex_events_from_directory(fixture.root(), true).unwrap();
 
-        assert_eq!(events.len(), 3);
-        assert_eq!(events[0].input_tokens, 1_000);
-        assert_eq!(events[0].cached_input_tokens, 100);
-        assert_eq!(events[0].output_tokens, 200);
-        assert_eq!(events[0].total_tokens, 1_200);
-        assert_eq!(events[1].input_tokens, 500);
-        assert_eq!(events[1].cached_input_tokens, 50);
-        assert_eq!(events[1].output_tokens, 100);
-        assert_eq!(events[1].total_tokens, 600);
-        assert_eq!(events[2].input_tokens, 100);
-        assert_eq!(events[2].cached_input_tokens, 10);
-        assert_eq!(events[2].output_tokens, 20);
-        assert_eq!(events[2].total_tokens, 120);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].input_tokens, 100);
+        assert_eq!(events[0].cached_input_tokens, 10);
+        assert_eq!(events[0].output_tokens, 20);
+        assert_eq!(events[0].total_tokens, 120);
     }
 
     #[test]
-    fn counts_replayed_history_across_multiple_subagent_files() {
+    fn skips_replayed_history_across_multiple_subagent_files() {
         let parent_line = json!({
             "timestamp": "2026-05-12T08:01:00.000Z",
             "type": "event_msg",
@@ -1814,7 +1859,7 @@ mod tests {
                     "payload": {"id": "parent"},
                 })
                 .to_string(),
-                // Replayed entries: personal totals count every token_count line.
+                // replayed entries — two token_count lines with the same timestamp
                 json!({
                     "timestamp": creation_ts,
                     "type": "event_msg",
@@ -1911,22 +1956,22 @@ mod tests {
 
             assert_eq!(
                 events.len(),
-                10,
-                "expected 10 events (1 parent + 9 subagent token_count lines), got {} with single_thread={}",
+                4,
+                "expected 4 events (1 parent + 3 subagent real), got {} with single_thread={}",
                 events.len(),
                 single_thread
             );
 
             let total_input: u64 = events.iter().map(|e| e.input_tokens).sum();
             assert_eq!(
-                total_input, 4_150,
-                "expected 4150 total input (1000 parent + replayed 3000 + 150 subagent real)"
+                total_input, 1_150,
+                "expected 1150 total input (1000 parent + 50 + 75 + 25 subagents)"
             );
         }
     }
 
     #[test]
-    fn counts_replay_rows_when_fork_timestamp_is_numeric() {
+    fn bounds_the_replay_at_a_numeric_fork_timestamp() {
         let fixture = fs_fixture!({
             "01-parent.jsonl": [
                 replay_metadata("2026-07-10T08:00:00.000Z", "parent", None),
@@ -1955,14 +2000,13 @@ mod tests {
             [
                 ("01-parent".to_string(), 100),
                 ("01-parent".to_string(), 50),
-                ("02-child".to_string(), 100),
                 ("02-child".to_string(), 50),
             ]
         );
     }
 
     #[test]
-    fn counts_rewritten_rows_when_replay_starts_mid_parent_stream() {
+    fn falls_back_to_rewritten_second_when_the_replay_starts_mid_parent_stream() {
         let fixture = fs_fixture!({
             "01-parent.jsonl": [
                 replay_metadata("2026-07-10T08:00:00.000Z", "parent", None),
@@ -1988,15 +2032,13 @@ mod tests {
                 ("01-parent".to_string(), 100),
                 ("01-parent".to_string(), 200),
                 ("01-parent".to_string(), 300),
-                ("02-child".to_string(), 200),
-                ("02-child".to_string(), 300),
                 ("02-child".to_string(), 400),
             ]
         );
     }
 
     #[test]
-    fn counts_a_rewritten_burst_that_straddles_a_second_boundary() {
+    fn skips_a_rewritten_burst_that_straddles_a_second_boundary() {
         let fixture = fs_fixture!({
             // Codex writes the replayed history in a few milliseconds, so the
             // burst lands on either side of a second tick whenever the fork
@@ -2018,13 +2060,7 @@ mod tests {
 
         assert_eq!(
             replay_input_tokens_by_session(fixture.root()),
-            [
-                ("child".to_string(), 100),
-                ("child".to_string(), 200),
-                ("child".to_string(), 300),
-                ("child".to_string(), 400),
-                ("child".to_string(), 500),
-            ]
+            [("child".to_string(), 500)]
         );
     }
 
@@ -2046,8 +2082,6 @@ mod tests {
         assert_eq!(
             replay_input_tokens_by_session(fixture.root()),
             [
-                ("child".to_string(), 100),
-                ("child".to_string(), 200),
                 ("child".to_string(), 300),
                 ("child".to_string(), 400),
                 ("child".to_string(), 500),
@@ -2082,17 +2116,16 @@ mod tests {
                 .filter(|event| event.session_id == "child")
                 .collect::<Vec<_>>();
 
-            assert_eq!(child_events.len(), 2, "single_thread={single_thread}");
-            assert_eq!(child_events[0].input_tokens, 100);
-            assert_eq!(child_events[1].input_tokens, 50);
+            assert_eq!(child_events.len(), 1, "single_thread={single_thread}");
+            assert_eq!(child_events[0].input_tokens, 50);
         }
     }
 
     #[test]
-    fn counts_full_stream_when_parent_itself_replayed_a_missing_session() {
+    fn keeps_full_parent_stream_when_the_parent_itself_replayed_a_missing_session() {
         let fixture = fs_fixture!({
-            // The grandparent log is gone, but personal accounting still keeps
-            // every token_count row in this replaying parent.
+            // The grandparent log is gone, so this session falls back to skipping
+            // its own rewritten second.
             "01-parent.jsonl": [
                 replay_metadata("2026-07-10T08:00:00.000Z", "parent", Some("missing-grandparent")),
                 replay_token_count("2026-07-10T08:00:00.100Z", 100),
@@ -2115,14 +2148,8 @@ mod tests {
         assert_eq!(
             replay_input_tokens_by_session(fixture.root()),
             [
-                ("01-parent".to_string(), 100),
-                ("01-parent".to_string(), 200),
                 ("01-parent".to_string(), 300),
                 ("01-parent".to_string(), 400),
-                ("02-child".to_string(), 100),
-                ("02-child".to_string(), 200),
-                ("02-child".to_string(), 300),
-                ("02-child".to_string(), 400),
                 ("02-child".to_string(), 500),
             ]
         );
@@ -2157,7 +2184,7 @@ mod tests {
     }
 
     #[test]
-    fn counts_missing_parent_replay_while_suppressing_duplicate_snapshot() {
+    fn skips_missing_parent_replay_when_duplicate_snapshot_is_suppressed() {
         fn token_count(timestamp: &str, input: u64, total_input: u64) -> String {
             json!({
                 "timestamp": timestamp,
@@ -2189,9 +2216,7 @@ mod tests {
                     "payload": {"id": "child", "forked_from_id": "missing-parent"},
                 })
                 .to_string(),
-                // The replay repeats a cumulative snapshot. Normal per-file
-                // cumulative dedupe suppresses that exact duplicate, while the
-                // distinct inherited row remains part of personal totals.
+                // The replay repeats a snapshot, which must not end the burst.
                 token_count("2026-07-10T08:00:00.100Z", 100, 100),
                 token_count("2026-07-10T08:00:00.200Z", 100, 100),
                 // The child's own turn, after a real pause.
@@ -2202,13 +2227,12 @@ mod tests {
 
         let events = load_codex_events_from_directory(fixture.root(), true).unwrap();
 
-        assert_eq!(events.len(), 2);
-        assert_eq!(events[0].input_tokens, 100);
-        assert_eq!(events[1].input_tokens, 50);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].input_tokens, 50);
     }
 
     #[test]
-    fn counts_nested_replays_for_personal_totals() {
+    fn skips_nested_replays_against_immutable_parent_streams() {
         fn metadata(id: &str, parent: Option<&str>) -> String {
             json!({
                 "type": "session_meta",
@@ -2264,14 +2288,7 @@ mod tests {
                 .iter()
                 .map(|event| (event.session_id.as_str(), event.input_tokens))
                 .collect::<Vec<_>>(),
-            [
-                ("01-root", 100),
-                ("02-parent", 100),
-                ("02-parent", 50),
-                ("03-child", 100),
-                ("03-child", 50),
-                ("03-child", 25),
-            ]
+            [("01-root", 100), ("02-parent", 50), ("03-child", 25)]
         );
     }
 
@@ -2316,6 +2333,368 @@ mod tests {
         assert_eq!(events[0].total_tokens, 110);
     }
 
+    #[test]
+    fn bounded_loading_resolves_thread_id_rollout_parent_by_payload_id() {
+        let fixture = fs_fixture!({
+            "sessions/2025/01/01/2025-01-01T08-00-00-thread_id_rollout.jsonl": [
+                replay_metadata("2025-01-01T08:00:00.000Z", "parent-id", None),
+                replay_token_count("2025-01-01T08:01:00.000Z", 100),
+            ]
+            .join("\n"),
+            "sessions/2026/03/15/child.jsonl": [
+                replay_metadata("2026-03-15T08:00:00.000Z", "child", Some("parent-id")),
+                replay_token_count("2026-03-15T08:00:00.000Z", 100),
+                replay_token_count("2026-03-15T08:01:00.000Z", 50),
+            ]
+            .join("\n"),
+        });
+        let parent =
+            fixture.path("sessions/2025/01/01/2025-01-01T08-00-00-thread_id_rollout.jsonl");
+        let child = fixture.path("sessions/2026/03/15/child.jsonl");
+        crate::paths::set_file_modified(
+            &parent,
+            crate::parse_ts_timestamp("2025-01-01T08:00:00.000Z").unwrap(),
+        );
+        crate::paths::set_file_modified(
+            &child,
+            crate::parse_ts_timestamp("2026-03-15T08:00:00.000Z").unwrap(),
+        );
+        let sources = [CodexUsageSource::new_for_test(
+            fixture.path("sessions"),
+            fixture.root().to_path_buf(),
+        )];
+        let shared = SharedArgs {
+            since: Some("20260315".to_string()),
+            until: Some("20260315".to_string()),
+            timezone: Some("UTC".to_string()),
+            ..SharedArgs::default()
+        };
+
+        for single_thread in [true, false] {
+            let (events, detected) = load_codex_events_from_sources_with_shared(
+                &sources,
+                &SharedArgs {
+                    single_thread,
+                    ..shared.clone()
+                },
+            )
+            .unwrap();
+
+            assert!(detected, "single_thread={single_thread}");
+            assert_eq!(events.len(), 1, "single_thread={single_thread}");
+            assert_eq!(
+                events[0].session_id, "2026/03/15/child",
+                "single_thread={single_thread}"
+            );
+            assert_eq!(events[0].input_tokens, 50, "single_thread={single_thread}");
+        }
+    }
+
+    #[test]
+    fn bounded_loading_does_not_select_a_misleading_filename() {
+        let fixture = fs_fixture!({
+            "sessions/2025/01/01/aaa-target-id.jsonl": [
+                replay_metadata("2025-01-01T08:00:00.000Z", "different-id", None),
+                replay_token_count("2025-01-01T08:01:00.000Z", 999),
+            ]
+            .join("\n"),
+            "sessions/2025/01/02/zzz-actual-parent.jsonl": [
+                replay_metadata("2025-01-01T08:00:00.000Z", "target-id", None),
+                replay_token_count("2025-01-01T08:01:00.000Z", 100),
+            ]
+            .join("\n"),
+            "sessions/2026/03/15/child.jsonl": [
+                replay_metadata("2026-03-15T08:00:00.000Z", "child", Some("target-id")),
+                replay_token_count("2026-03-15T08:00:00.000Z", 100),
+                replay_token_count("2026-03-15T08:01:00.000Z", 50),
+            ]
+            .join("\n"),
+        });
+        let misleading = fixture.path("sessions/2025/01/01/aaa-target-id.jsonl");
+        let parent = fixture.path("sessions/2025/01/02/zzz-actual-parent.jsonl");
+        let child = fixture.path("sessions/2026/03/15/child.jsonl");
+        for path in [&misleading, &parent] {
+            crate::paths::set_file_modified(
+                path,
+                crate::parse_ts_timestamp("2025-01-01T08:00:00.000Z").unwrap(),
+            );
+        }
+        crate::paths::set_file_modified(
+            &child,
+            crate::parse_ts_timestamp("2026-03-15T08:00:00.000Z").unwrap(),
+        );
+        let sources = [CodexUsageSource::new_for_test(
+            fixture.path("sessions"),
+            fixture.root().to_path_buf(),
+        )];
+        let shared = SharedArgs {
+            since: Some("20260315".to_string()),
+            until: Some("20260315".to_string()),
+            timezone: Some("UTC".to_string()),
+            ..SharedArgs::default()
+        };
+
+        for single_thread in [true, false] {
+            let _ = crate::replay::take_observed_file_read_events();
+            let (events, detected) = load_codex_events_from_sources_with_shared(
+                &sources,
+                &SharedArgs {
+                    single_thread,
+                    ..shared.clone()
+                },
+            )
+            .unwrap();
+
+            assert!(detected, "single_thread={single_thread}");
+            assert_eq!(events.len(), 1, "single_thread={single_thread}");
+            assert_eq!(events[0].input_tokens, 50, "single_thread={single_thread}");
+            if single_thread {
+                let reads = crate::replay::take_observed_file_read_events();
+                assert!(reads.iter().any(|read| matches!(
+                    read,
+                    crate::replay::ObservedFileRead::ParentUsage(path) if path == &parent
+                )));
+                assert!(!reads.iter().any(|read| matches!(
+                    read,
+                    crate::replay::ObservedFileRead::ParentUsage(path) if path == &misleading
+                )));
+            }
+        }
+    }
+
+    #[test]
+    fn bounded_loading_uses_the_first_duplicate_parent_id() {
+        let fixture = fs_fixture!({
+            "sessions/2025/01/01/aaa-first-parent.jsonl": [
+                replay_metadata("2025-01-01T08:00:00.000Z", "parent-id", None),
+                replay_token_count("2025-01-01T08:01:00.000Z", 100),
+            ]
+            .join("\n"),
+            "sessions/2025/01/02/zzz-second-parent.jsonl": [
+                replay_metadata("2025-01-01T08:00:00.000Z", "parent-id", None),
+                replay_token_count("2025-01-01T08:01:00.000Z", 200),
+            ]
+            .join("\n"),
+            "sessions/2026/03/15/child.jsonl": [
+                replay_metadata("2026-03-15T08:00:00.000Z", "child", Some("parent-id")),
+                replay_token_count("2026-03-15T08:00:00.000Z", 100),
+                replay_token_count("2026-03-15T08:01:00.000Z", 50),
+            ]
+            .join("\n"),
+        });
+        let first_parent = fixture.path("sessions/2025/01/01/aaa-first-parent.jsonl");
+        let second_parent = fixture.path("sessions/2025/01/02/zzz-second-parent.jsonl");
+        let child = fixture.path("sessions/2026/03/15/child.jsonl");
+        for path in [&first_parent, &second_parent] {
+            crate::paths::set_file_modified(
+                path,
+                crate::parse_ts_timestamp("2025-01-01T08:00:00.000Z").unwrap(),
+            );
+        }
+        crate::paths::set_file_modified(
+            &child,
+            crate::parse_ts_timestamp("2026-03-15T08:00:00.000Z").unwrap(),
+        );
+        let sources = [CodexUsageSource::new_for_test(
+            fixture.path("sessions"),
+            fixture.root().to_path_buf(),
+        )];
+        let shared = SharedArgs {
+            since: Some("20260315".to_string()),
+            until: Some("20260315".to_string()),
+            timezone: Some("UTC".to_string()),
+            ..SharedArgs::default()
+        };
+
+        for single_thread in [true, false] {
+            let (events, detected) = load_codex_events_from_sources_with_shared(
+                &sources,
+                &SharedArgs {
+                    single_thread,
+                    ..shared.clone()
+                },
+            )
+            .unwrap();
+
+            assert!(detected, "single_thread={single_thread}");
+            assert_eq!(events.len(), 1, "single_thread={single_thread}");
+            assert_eq!(events[0].session_id, "2026/03/15/child");
+            assert_eq!(events[0].input_tokens, 50, "single_thread={single_thread}");
+        }
+    }
+
+    #[test]
+    fn bounded_loading_skips_a_self_parent_candidate_for_a_duplicate_parent_id() {
+        let fixture = fs_fixture!({
+            "sessions/2025/01/01/aaa-child.jsonl": [
+                replay_metadata(
+                    "2026-03-15T08:00:00.000Z",
+                    "shared-id",
+                    Some("shared-id"),
+                ),
+                replay_token_count("2026-03-15T08:00:01.000Z", 100),
+                replay_token_count("2026-03-15T08:01:00.000Z", 50),
+            ]
+            .join("\n"),
+            "sessions/2025/01/02/zzz-parent.jsonl": [
+                replay_metadata("2025-01-01T08:00:00.000Z", "shared-id", None),
+                replay_token_count("2025-01-01T08:01:00.000Z", 100),
+            ]
+            .join("\n"),
+        });
+        let child = fixture.path("sessions/2025/01/01/aaa-child.jsonl");
+        let parent = fixture.path("sessions/2025/01/02/zzz-parent.jsonl");
+        crate::paths::set_file_modified(
+            &child,
+            crate::parse_ts_timestamp("2026-03-15T08:00:00.000Z").unwrap(),
+        );
+        crate::paths::set_file_modified(
+            &parent,
+            crate::parse_ts_timestamp("2025-01-01T08:00:00.000Z").unwrap(),
+        );
+        let sources = [CodexUsageSource::new_for_test(
+            fixture.path("sessions"),
+            fixture.root().to_path_buf(),
+        )];
+        let shared = SharedArgs {
+            since: Some("20260315".to_string()),
+            until: Some("20260315".to_string()),
+            timezone: Some("UTC".to_string()),
+            ..SharedArgs::default()
+        };
+
+        for single_thread in [true, false] {
+            let _ = crate::replay::take_observed_file_read_events();
+            let (events, detected) = load_codex_events_from_sources_with_shared(
+                &sources,
+                &SharedArgs {
+                    single_thread,
+                    ..shared.clone()
+                },
+            )
+            .unwrap();
+
+            assert!(detected, "single_thread={single_thread}");
+            assert_eq!(events.len(), 1, "single_thread={single_thread}");
+            assert_eq!(events[0].input_tokens, 50, "single_thread={single_thread}");
+        }
+    }
+
+    #[test]
+    fn unbounded_loading_skips_a_self_parent_candidate_for_a_duplicate_parent_id() {
+        let fixture = fs_fixture!({
+            "sessions/2025/01/01/aaa-child.jsonl": [
+                replay_metadata(
+                    "2026-03-15T08:00:00.000Z",
+                    "shared-id",
+                    Some("shared-id"),
+                ),
+                replay_token_count("2026-03-15T08:00:01.000Z", 100),
+                replay_token_count("2026-03-15T08:01:00.000Z", 50),
+            ]
+            .join("\n"),
+            "sessions/2025/01/02/zzz-parent.jsonl": [
+                replay_metadata("2025-01-01T08:00:00.000Z", "shared-id", None),
+                replay_token_count("2025-01-01T08:01:00.000Z", 100),
+            ]
+            .join("\n"),
+        });
+        let child = fixture.path("sessions/2025/01/01/aaa-child.jsonl");
+        let parent = fixture.path("sessions/2025/01/02/zzz-parent.jsonl");
+        crate::paths::set_file_modified(
+            &child,
+            crate::parse_ts_timestamp("2026-03-15T08:00:00.000Z").unwrap(),
+        );
+        crate::paths::set_file_modified(
+            &parent,
+            crate::parse_ts_timestamp("2025-01-01T08:00:00.000Z").unwrap(),
+        );
+
+        for single_thread in [true, false] {
+            let events =
+                load_codex_events_from_directory(&fixture.path("sessions"), single_thread).unwrap();
+            let child_events = events
+                .iter()
+                .filter(|event| event.session_id.ends_with("2025/01/01/aaa-child"))
+                .collect::<Vec<_>>();
+
+            assert_eq!(child_events.len(), 1, "single_thread={single_thread}");
+            assert_eq!(
+                child_events[0].input_tokens, 50,
+                "single_thread={single_thread}"
+            );
+        }
+    }
+
+    #[test]
+    fn bounded_loading_metadata_probes_history_but_reads_parent_usage_only() {
+        let fixture = fs_fixture!({
+            "sessions/2025/01/01/parent.jsonl": [
+                replay_metadata("2025-01-01T08:00:00.000Z", "parent", None),
+                replay_token_count("2025-01-01T08:01:00.000Z", 100),
+            ]
+            .join("\n"),
+            "sessions/2025/01/01/unrelated.jsonl": [
+                replay_metadata("2025-01-01T08:00:00.000Z", "unrelated", None),
+                replay_token_count("2025-01-01T08:01:00.000Z", 999),
+            ]
+            .join("\n"),
+            "sessions/2026/03/15/child.jsonl": [
+                replay_metadata("2026-03-15T08:00:00.000Z", "child", Some("parent")),
+                replay_token_count("2026-03-15T08:00:00.000Z", 100),
+                replay_token_count("2026-03-15T08:01:00.000Z", 50),
+            ]
+            .join("\n"),
+        });
+        let parent = fixture.path("sessions/2025/01/01/parent.jsonl");
+        let unrelated = fixture.path("sessions/2025/01/01/unrelated.jsonl");
+        let child = fixture.path("sessions/2026/03/15/child.jsonl");
+        for path in [&parent, &unrelated] {
+            crate::paths::set_file_modified(
+                path,
+                crate::parse_ts_timestamp("2025-01-01T08:00:00.000Z").unwrap(),
+            );
+        }
+        crate::paths::set_file_modified(
+            &child,
+            crate::parse_ts_timestamp("2026-03-15T08:00:00.000Z").unwrap(),
+        );
+        let sources = [CodexUsageSource::new_for_test(
+            fixture.path("sessions"),
+            fixture.root().to_path_buf(),
+        )];
+        let shared = SharedArgs {
+            since: Some("20260315".to_string()),
+            until: Some("20260315".to_string()),
+            timezone: Some("UTC".to_string()),
+            single_thread: true,
+            ..SharedArgs::default()
+        };
+
+        let _ = crate::replay::take_observed_file_reads();
+        let (events, detected) =
+            load_codex_events_from_sources_with_shared(&sources, &shared).unwrap();
+
+        assert!(detected);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].session_id, "2026/03/15/child");
+        assert_eq!(events[0].input_tokens, 50);
+        let reads = crate::replay::take_observed_file_read_events();
+        for path in [&child, &parent, &unrelated] {
+            assert!(reads.iter().any(|read| matches!(
+                read,
+                crate::replay::ObservedFileRead::MetadataProbe(observed) if observed == path
+            )));
+        }
+        let parent_usage_reads = reads
+            .iter()
+            .filter_map(|read| match read {
+                crate::replay::ObservedFileRead::ParentUsage(path) => Some(path.clone()),
+                crate::replay::ObservedFileRead::MetadataProbe(_) => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(parent_usage_reads, vec![parent]);
+    }
 
     fn replay_metadata(timestamp: &str, id: &str, parent: Option<&str>) -> String {
         json!({

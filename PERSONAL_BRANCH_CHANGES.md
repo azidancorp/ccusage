@@ -8,7 +8,10 @@ need separate entries.
 
 ## Audit Baseline
 
-- Last audited: 2026-10-15.
+- Last audited: 2026-10-15. Follow-up: copied fork history is skipped again,
+  as upstream does; cache keys `codex-groups-personal-v8`,
+  `codex-file-events-personal-v7`,
+  `policy=personal-skip-replay-tier-compaction-and-append-v8`.
 - Fast-forwarded local `main` from `873646f8` to `upstream/main` `7585339e`
   (578 commits: 502 `chore(pricing)` snapshot updates, plus deps bumps,
   releases through v20.0.33, and Codex, Claude, and Copilot fixes) and merged
@@ -19,8 +22,8 @@ need separate entries.
     pricing as a recorded tier and `--speed flex` (#1859), GPT-6 Sol, GPT-6.1
     Sol, and GPT-6 Luna fast multipliers (#1855), and unreported compaction
     usage (#1821) with response-ID dedupe and first-file attribution.
-  - Kept personal policies: copied fork history still counts (no
-    `replay.rs`, so upstream's replay-plan tests were dropped), tiers apply at
+  - Kept personal policies (copied fork history was kept counted here, then
+    retired in a follow-up the same day; see Codex accounting): tiers apply at
     the following `turn_context` (Flex included), the historical fast windows
     and 2x fast fallback stay, and auto mode still does not read `config.toml`
     (upstream's `detect_codex_service_tier`/`toml` dependency were not taken).
@@ -123,18 +126,15 @@ Origins: `4dfd76cc`, `cd324ec6`, `24224a53`, and date-filtered tier parity
   report priced them at fast.
 - Keep explicit `--speed fast`, `--speed flex`, and `--speed standard` as
   overrides of all automatic detection.
-- Keep personal totals counting every Codex `token_count` row in
-  `thread_spawn` subagent and `forked_from_id` session files, including copied
-  parent history. This intentionally makes personal token and cost totals
-  higher than `main` for fork-heavy workloads. Preserve the cumulative baseline
-  so later real child usage is still calculated correctly. This is a personal
-  accounting policy, not a claim that copied history was billed again. Upstream
-  `main` deduplicates these rows as of `409b4a53`; retaining them is now an
-  explicit conflict resolution in addition to the original personal change.
-  Counting every row is not the same as counting every byte twice: a load-time
-  payload-identity pass (`dedupe_codex_events`) still drops events whose payload
-  is identical across sessions, so only genuinely distinct copied rows survive.
-  Keep both layers.
+- Retired 2026-10-15: personal no longer counts history that `thread_spawn`
+  subagent and `forked_from_id` sessions copy from their parent. It follows
+  upstream's `replay.rs` again, so each request counts once and Codex totals
+  match `main` (verified on real data: 25,348,939,177 tokens, $18,098.38 at
+  `--speed standard`; the old policy added 6.6B tokens and $4,106, mostly
+  April-August 2026). The remaining personal work is cache integration: the
+  per-file event cache keeps every event and drops the copy after loading,
+  and the append-aware group cache persists each fork's match progress
+  (`ReplayProgress`) so a fork read mid-copy resumes correctly.
 - Keep the recorded-tier semantics precisely:
   - A `thread_settings_applied` event with no `service_tier` key **preserves**
     the previously recorded tier; one carrying an **unrecognized** value clears

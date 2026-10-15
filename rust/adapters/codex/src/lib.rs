@@ -6,6 +6,7 @@ mod loader;
 mod parser;
 mod paths;
 mod reader;
+mod replay;
 mod report;
 mod speed;
 mod types;

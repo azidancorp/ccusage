@@ -89,6 +89,9 @@ struct CodexCompactionUsageState {
     pending_usage: HashMap<String, CodexPendingUsage>,
     emitted_response_ids: HashSet<String>,
     latest_usage_response_id: Option<String>,
+    // Only parent logs read for replay detection record these.
+    #[serde(skip)]
+    recorded_usage_timestamps: Option<HashMap<String, Option<TimestampMs>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -116,6 +119,72 @@ impl PendingCodexServiceTier {
     }
 }
 
+/// Longest pause tolerated inside a burst of replayed usage.
+///
+/// Codex rewrites a replayed history to the fork instant and writes it in one
+/// go, so the burst is dense while the child's own first turn follows a real
+/// pause. Across the fork logs this was measured against, bursts spanned 10 to
+/// 40ms and the pause that followed ran from 5.8 to 15.3 seconds, so a second
+/// sits two orders of magnitude above the one and well below the other.
+///
+/// Bucketing by the recorded second instead would split any burst written across
+/// a second tick, leaving the remainder counted as the child's own usage.
+pub(super) const CODEX_REWRITTEN_BURST_PAUSE_MS: i64 = 1_000;
+
+/// Start of the burst of replayed usage at the head of `path`, if it has one.
+///
+/// A session that opens with two usage events written back to back replayed a
+/// history it did not spend; one that pauses between them was recording its own
+/// turns from the start.
+pub(super) fn detect_rewritten_burst(path: &Path) -> Option<TimestampMs> {
+    let Ok((mut reader, _)) = open_rollout_reader(path) else {
+        return None;
+    };
+    let mut line = Vec::new();
+    let mut first: Option<TimestampMs> = None;
+
+    loop {
+        line.clear();
+        let Ok(bytes_read) = reader.read_until(b'\n', &mut line) else {
+            return None;
+        };
+        if bytes_read == 0 {
+            return None;
+        }
+        let Some(CodexLineKind::Session) = codex_line_usage_kind(&line) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_slice::<CodexSessionLogEntry<'_>>(&line) else {
+            continue;
+        };
+        let info = value.payload.as_ref().and_then(|payload| {
+            (value.entry_type.as_deref() == Some("event_msg")
+                && payload.payload_type.as_deref() == Some("token_count"))
+            .then_some(payload.info.as_ref())
+            .flatten()
+        });
+        if info
+            .is_none_or(|info| info.last_token_usage.is_none() && info.total_token_usage.is_none())
+        {
+            continue;
+        }
+        let Some(timestamp) = codex_session_timestamp(value.timestamp.as_ref())
+            .as_deref()
+            .and_then(crate::parse_ts_timestamp)
+        else {
+            continue;
+        };
+        match first {
+            None => first = Some(timestamp),
+            Some(first) => {
+                return (0..=CODEX_REWRITTEN_BURST_PAUSE_MS)
+                    .contains(&(timestamp.as_millis() - first.as_millis()))
+                    .then_some(first);
+            }
+        }
+    }
+}
+
 /// Visits every usage event in a Codex session log.
 pub(super) fn visit_codex_session_file(
     sessions_dir: &Path,
@@ -124,6 +193,32 @@ pub(super) fn visit_codex_session_file(
 ) -> Result<()> {
     visit_codex_session_file_from_offset(sessions_dir, path, 0, CodexParserState::default(), visit)
         .map(|_| ())
+}
+
+/// Visits usage while retaining matched compaction identities, including
+/// requests already covered by cumulative usage, so a fork's copies of them
+/// can be recognized.
+pub(super) fn visit_codex_session_file_with_compaction_history(
+    sessions_dir: &Path,
+    path: &Path,
+    history: &mut HashMap<String, Option<TimestampMs>>,
+    visit: impl FnMut(CodexTokenUsageEvent) -> Result<()>,
+) -> Result<()> {
+    let mut state = CodexParserState::default();
+    state.compaction_usage.recorded_usage_timestamps = Some(HashMap::new());
+    let state = visit_codex_session_file_from_offset(sessions_dir, path, 0, state, visit)?;
+    let CodexCompactionUsageState {
+        compacted_response_ids,
+        recorded_usage_timestamps,
+        ..
+    } = state.compaction_usage;
+    if let Some(mut timestamps) = recorded_usage_timestamps {
+        // Parent identity survives accounting suppression. A copied child can
+        // retain a compaction pair while its cumulative snapshot is missing.
+        timestamps.retain(|response_id, _| compacted_response_ids.contains(response_id));
+        history.extend(timestamps);
+    }
+    Ok(())
 }
 
 pub(super) fn visit_codex_session_file_from_offset(
@@ -259,6 +354,12 @@ fn visit_codex_session_entry(
             && raw_usage.total_tokens == 0
         {
             return Ok(());
+        }
+
+        if let Some(timestamps) = compaction_usage.recorded_usage_timestamps.as_mut() {
+            timestamps
+                .entry(response_id.clone())
+                .or_insert_with(|| crate::parse_ts_timestamp(&timestamp));
         }
 
         let parsed_model = codex_model_from_payload(payload);
@@ -1084,6 +1185,14 @@ fn raw_or_normalized_value_timestamp(value: Option<&Value>) -> Option<String> {
         return normalize_value_timestamp(Some(value));
     }
     normalize_value_timestamp(Some(value))
+}
+
+/// Reads a Codex timestamp field that can hold an RFC3339 string or an epoch
+/// number, using the same normalization as session events.
+pub(super) fn codex_value_timestamp(value: Option<&Value>) -> Option<TimestampMs> {
+    normalize_value_timestamp(value)
+        .as_deref()
+        .and_then(crate::parse_ts_timestamp)
 }
 
 fn normalize_value_timestamp(value: Option<&Value>) -> Option<String> {

@@ -142,7 +142,7 @@ fn load_base_rows(
                     &loader_shared,
                     pricing,
                     codex::source_files,
-                    vec!["policy=personal-replay-tier-compaction-and-append-v7".to_string()],
+                    vec!["policy=personal-skip-replay-tier-compaction-and-append-v8".to_string()],
                     || load_codex_rows(load_kind, &loader_shared, pricing),
                 )
             }),

@@ -19,12 +19,15 @@ use crate::{
     week_start,
 };
 
-use super::{parser, paths, reader};
+use super::{
+    parser, paths, reader,
+    replay::{CodexReplayPlan, ReplayProgress},
+};
 
 use ccusage_adapter_common::cache::FileState;
 
-const CODEX_GROUPS_CACHE_DISCRIMINATOR: &str = "codex-groups-personal-v7";
-const CODEX_GROUPS_POLICY: &str = "personal-replay-tier-compaction-and-append-v7";
+const CODEX_GROUPS_CACHE_DISCRIMINATOR: &str = "codex-groups-personal-v8";
+const CODEX_GROUPS_POLICY: &str = "personal-skip-replay-tier-compaction-and-append-v8";
 
 /// Compaction requests dedupe by response id, because a fork copies them
 /// verbatim; ordinary usage dedupes by its payload.
@@ -78,6 +81,8 @@ struct CachedCodexGroups {
     file_states: BTreeMap<String, FileState>,
     parser_states: BTreeMap<String, parser::CodexParserState>,
     complete_lines: BTreeMap<String, bool>,
+    /// Forks that were still inside their copied history when last read.
+    replay_progress: BTreeMap<String, ReplayProgress>,
     seen: Vec<CodexEventKey>,
     groups: BTreeMap<String, CodexGroup>,
 }
@@ -88,6 +93,7 @@ struct CodexAggregateRun<'a> {
     files: &'a [PathBuf],
     shared: &'a SharedArgs,
     kind: AgentReportKind,
+    replay_plan: &'a CodexReplayPlan,
     file_offset: usize,
 }
 
@@ -148,7 +154,8 @@ fn load_groups_cache_value(
     kind: AgentReportKind,
 ) -> Result<CachedCodexGroups> {
     let (groups, seen) = load_groups_uncached_with_seen(sources, shared, kind)?;
-    let parser_states = parser_states_for_recent_files(sources, &file_states, 8)?;
+    let (parser_states, replay_progress) =
+        parser_states_for_recent_files(sources, &file_states, 8, shared.single_thread)?;
     let complete_lines = parser_states
         .keys()
         .filter_map(|file| {
@@ -161,6 +168,7 @@ fn load_groups_cache_value(
         file_states,
         parser_states,
         complete_lines,
+        replay_progress,
         seen: seen.keys().cloned().collect(),
         groups,
     })
@@ -224,7 +232,11 @@ fn parser_states_for_recent_files(
     sources: &[paths::CodexUsageSource],
     file_states: &BTreeMap<String, FileState>,
     limit: usize,
-) -> Result<BTreeMap<String, parser::CodexParserState>> {
+    single_thread: bool,
+) -> Result<(
+    BTreeMap<String, parser::CodexParserState>,
+    BTreeMap<String, ReplayProgress>,
+)> {
     let source_dirs = source_dirs_by_file(sources);
     let mut files = file_states.iter().collect::<Vec<_>>();
     files.sort_by(|(_, left), (_, right)| {
@@ -234,21 +246,79 @@ fn parser_states_for_recent_files(
             .then_with(|| right.modified_nanos.cmp(&left.modified_nanos))
             .then_with(|| right.size.cmp(&left.size))
     });
+    let recent = files
+        .into_iter()
+        .take(limit)
+        .map(|(file, _)| file.as_str())
+        .collect::<FxHashSet<_>>();
+    let replay_plan = replay_plan_for_files(sources, &recent, single_thread);
     let mut states = BTreeMap::new();
-    for (file, _) in files.into_iter().take(limit) {
+    let mut replay_progress = BTreeMap::new();
+    for file in recent {
         let Some(sessions_dir) = source_dirs.get(file) else {
             continue;
         };
+        let mut filter = replay_plan.filter(Path::new(file));
         let state = parser::visit_codex_session_file_from_offset(
             sessions_dir,
             Path::new(file),
             0,
             parser::CodexParserState::default(),
-            |_| Ok(()),
+            |event| {
+                filter.keeps(&event);
+                Ok(())
+            },
         )?;
-        states.insert(file.clone(), state);
+        states.insert(file.to_string(), state);
+        if filter.progress() != ReplayProgress::Done {
+            replay_progress.insert(file.to_string(), filter.progress());
+        }
     }
-    Ok(states)
+    Ok((states, replay_progress))
+}
+
+/// Source files grouped by sessions directory, in discovery order.
+fn source_file_groups(sources: &[paths::CodexUsageSource]) -> Vec<(PathBuf, Vec<PathBuf>)> {
+    if let [source] = sources {
+        return vec![(
+            source.dir.clone(),
+            paths::collect_codex_usage_files(&source.dir),
+        )];
+    }
+    paths::collect_deduped_codex_usage_files(sources)
+        .into_iter()
+        .map(|group| (group.dir, group.files))
+        .collect()
+}
+
+/// A replay plan for `children`, resolving their parents among every source
+/// file, as a date-bounded report does.
+fn replay_plan_for_files(
+    sources: &[paths::CodexUsageSource],
+    children: &FxHashSet<&str>,
+    single_thread: bool,
+) -> CodexReplayPlan {
+    let available = source_file_groups(sources);
+    let selected = available
+        .iter()
+        .map(|(dir, files)| {
+            let files = files
+                .iter()
+                .filter(|file| children.contains(file.to_string_lossy().as_ref()))
+                .cloned()
+                .collect::<Vec<_>>();
+            (dir.clone(), files)
+        })
+        .collect::<Vec<_>>();
+    CodexReplayPlan::for_bounded_files(
+        selected
+            .iter()
+            .map(|(dir, files)| (dir.as_path(), files.as_slice())),
+        available
+            .iter()
+            .map(|(dir, files)| (dir.as_path(), files.as_slice())),
+        single_thread,
+    )
 }
 
 fn file_ends_with_newline(path: &Path) -> Option<bool> {
@@ -312,8 +382,18 @@ fn update_cached_groups_for_appends(
         seen: FxHashMap::default(),
     };
     let mut found_baseline_duplicate = false;
+    // New files may be forks, and resumed forks may still be inside their
+    // copied history; both need the parent's usage. Appends to anything else
+    // are the file's own usage.
+    let replay_children = changed
+        .iter()
+        .filter(|(file, offset)| *offset == 0 || cached.replay_progress.contains_key(file))
+        .map(|(file, _)| file.as_str())
+        .collect::<FxHashSet<_>>();
+    let replay_plan = (!replay_children.is_empty())
+        .then(|| replay_plan_for_files(sources, &replay_children, shared.single_thread));
 
-    for (file_index, (file, offset)) in changed.into_iter().enumerate() {
+    for (file_index, (file, offset)) in changed.iter().cloned().enumerate() {
         let Some(sessions_dir) = source_dirs.get(&file) else {
             return Ok(None);
         };
@@ -325,12 +405,23 @@ fn update_cached_groups_for_appends(
             };
             state
         };
+        let progress = cached
+            .replay_progress
+            .remove(&file)
+            .unwrap_or(ReplayProgress::MatchingParent(0));
+        let mut filter = replay_plan
+            .as_ref()
+            .filter(|_| replay_children.contains(file.as_str()))
+            .map(|plan| plan.resume_filter(Path::new(&file), progress));
         let next_state = parser::visit_codex_session_file_from_offset(
             sessions_dir,
             Path::new(&file),
             offset,
             parser_state,
             |event| {
+                if filter.as_mut().is_some_and(|filter| !filter.keeps(&event)) {
+                    return Ok(());
+                }
                 let Some(model) = event.model.as_deref().filter(|model| !model.is_empty()) else {
                     return Ok(());
                 };
@@ -354,6 +445,12 @@ fn update_cached_groups_for_appends(
             },
         )?;
         cached.parser_states.insert(file.clone(), next_state);
+        if let Some(progress) = filter
+            .map(|filter| filter.progress())
+            .filter(|progress| *progress != ReplayProgress::Done)
+        {
+            cached.replay_progress.insert(file.clone(), progress);
+        }
         if let Some(complete) = file_ends_with_newline(Path::new(&file)) {
             cached.complete_lines.insert(file.clone(), complete);
         }
@@ -391,6 +488,25 @@ fn load_groups_from_sources_with_seen(
         .iter()
         .map(|group| paths::filter_codex_usage_files(&group.dir, &group.files, shared))
         .collect::<Vec<_>>();
+    let replay_plan = if shared.since.is_some() || shared.until.is_some() {
+        CodexReplayPlan::for_bounded_files(
+            file_groups
+                .iter()
+                .zip(&files_by_group)
+                .map(|(group, files)| (group.dir.as_path(), files.as_slice())),
+            file_groups
+                .iter()
+                .map(|group| (group.dir.as_path(), group.files.as_slice())),
+            shared.single_thread,
+        )
+    } else {
+        CodexReplayPlan::new(
+            file_groups
+                .iter()
+                .map(|group| (group.dir.as_path(), group.files.as_slice())),
+            shared.single_thread,
+        )
+    };
     let mut groups = BTreeMap::new();
     let seen = create_dedupe_shards();
     let mut file_offset = 0;
@@ -406,6 +522,7 @@ fn load_groups_from_sources_with_seen(
                     files,
                     shared,
                     kind,
+                    replay_plan: &replay_plan,
                     file_offset,
                 },
                 &seen,
@@ -433,11 +550,21 @@ fn load_groups_from_directory_with_seen(
 ) -> Result<(BTreeMap<String, CodexGroup>, CodexDedupeMap)> {
     let all_files = paths::collect_codex_usage_files(sessions_dir);
     let files = paths::filter_codex_usage_files(sessions_dir, &all_files, shared);
+    let replay_plan = if shared.since.is_some() || shared.until.is_some() {
+        CodexReplayPlan::for_bounded_files(
+            [(sessions_dir, files.as_slice())],
+            [(sessions_dir, all_files.as_slice())],
+            shared.single_thread,
+        )
+    } else {
+        CodexReplayPlan::new([(sessions_dir, all_files.as_slice())], shared.single_thread)
+    };
     let run = CodexAggregateRun {
         sessions_dir,
         files: &files,
         shared,
         kind,
+        replay_plan: &replay_plan,
         file_offset: 0,
     };
     if shared.single_thread {
@@ -522,7 +649,11 @@ fn aggregate_file(
     groups: &mut BTreeMap<String, CodexGroup>,
 ) -> Result<()> {
     let file = &run.files[file_index];
+    let mut filter = run.replay_plan.filter(file);
     parser::visit_codex_session_file(run.sessions_dir, file, |event| {
+        if !filter.keeps(&event) {
+            return Ok(());
+        }
         add_event_to_groups(
             &event,
             run.kind,
@@ -555,7 +686,11 @@ fn aggregate_file_local(
     aggregation: &mut CodexAggregation,
 ) -> Result<()> {
     let file = &run.files[file_index];
+    let mut filter = run.replay_plan.filter(file);
     parser::visit_codex_session_file(run.sessions_dir, file, |event| {
+        if !filter.keeps(&event) {
+            return Ok(());
+        }
         add_event_to_groups_local(
             &event,
             run.kind,
@@ -1200,7 +1335,7 @@ mod tests {
 
     use crate::{
         CodexModelUsage, PricingMap, cli::CodexSpeed, model_aliases::set_model_aliases_for_tests,
-        paths::CodexUsageSource,
+        paths::CodexUsageSource, replay,
     };
 
     #[test]
@@ -1677,6 +1812,89 @@ mod tests {
     }
 
     #[test]
+    fn append_cache_skips_history_copied_into_a_fork() {
+        let token_count = |timestamp: &str, input_tokens: u64| {
+            json!({
+                "timestamp": timestamp,
+                "type": "event_msg",
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "last_token_usage": {
+                            "input_tokens": input_tokens,
+                            "output_tokens": 0,
+                            "total_tokens": input_tokens,
+                        },
+                    },
+                },
+            })
+            .to_string()
+        };
+        let lines = |lines: &[String]| lines.join("\n") + "\n";
+        let turn_context = json!({
+            "type": "turn_context",
+            "payload": { "model": "gpt-test" },
+        })
+        .to_string();
+        let fixture = fs_fixture!({
+            "codex/sessions/a-parent.jsonl": lines(&[
+                json!({
+                    "timestamp": "2026-09-01T00:00:00.000Z",
+                    "type": "session_meta",
+                    "payload": { "id": "parent" },
+                })
+                .to_string(),
+                turn_context.clone(),
+                token_count("2026-09-01T00:00:01.000Z", 100),
+                token_count("2026-09-01T00:00:02.000Z", 200),
+            ]),
+        });
+        let cache = Fixture::new();
+        let _env = EnvVarsGuard::set_many([
+            ("CODEX_HOME", Some(fixture.path("codex").into_os_string())),
+            (
+                "XDG_CACHE_HOME",
+                Some(cache.root().as_os_str().to_os_string()),
+            ),
+        ]);
+        let shared = SharedArgs {
+            json: true,
+            offline: true,
+            timezone: Some("UTC".to_string()),
+            ..SharedArgs::default()
+        };
+        let total =
+            || load_groups(&shared, AgentReportKind::Daily).unwrap()["2026-09-01"].input_tokens;
+        assert_eq!(total(), 300);
+
+        // A fork appears holding only the history it copied, rewritten to the
+        // fork instant. It adds nothing, and is left mid-match.
+        let child = fixture.path("codex/sessions/b-child.jsonl");
+        std::fs::write(
+            &child,
+            lines(&[
+                json!({
+                    "timestamp": "2026-09-01T00:01:00.000Z",
+                    "type": "session_meta",
+                    "payload": { "id": "child", "forked_from_id": "parent" },
+                })
+                .to_string(),
+                turn_context,
+                token_count("2026-09-01T00:01:00.010Z", 100),
+                token_count("2026-09-01T00:01:00.020Z", 200),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(total(), 300);
+
+        // The fork's own first turn counts once the copy has been matched.
+        let mut contents = std::fs::read_to_string(&child).unwrap();
+        contents.push_str(&lines(&[token_count("2026-09-01T00:02:00.000Z", 50)]));
+        std::fs::write(&child, contents).unwrap();
+        assert_eq!(total(), 350);
+    }
+
+    #[test]
     fn same_size_rewrite_rebuilds_the_group_cache() {
         let usage_line = |input_tokens: u64| {
             json!({
@@ -1774,12 +1992,14 @@ mod tests {
             "sessions/2025/01/01/historical.jsonl": &historical,
             "sessions/2026/01/01/long-running.jsonl": &long_running,
         });
+        let historical_path = fixture.path("sessions/2025/01/01/historical.jsonl");
+        let long_running_path = fixture.path("sessions/2026/01/01/long-running.jsonl");
         crate::paths::set_file_modified(
-            &fixture.path("sessions/2025/01/01/historical.jsonl"),
+            &historical_path,
             parse_ts_timestamp("2025-01-01T08:01:00.000Z").unwrap(),
         );
         crate::paths::set_file_modified(
-            &fixture.path("sessions/2026/01/01/long-running.jsonl"),
+            &long_running_path,
             parse_ts_timestamp("2026-03-15T08:01:00.000Z").unwrap(),
         );
         let shared = SharedArgs {
@@ -1790,6 +2010,7 @@ mod tests {
         };
 
         for single_thread in [true, false] {
+            let _ = replay::take_observed_file_read_events();
             let bounded = load_groups_from_directory(
                 &fixture.path("sessions"),
                 &SharedArgs {
@@ -1803,6 +2024,21 @@ mod tests {
             assert_eq!(group.input_tokens, 100);
             assert_eq!(group.output_tokens, 1);
             assert_eq!(group.total_tokens, 101);
+            if single_thread {
+                let reads = replay::take_observed_file_read_events();
+                assert!(reads.iter().any(|read| matches!(
+                    read,
+                    replay::ObservedFileRead::MetadataProbe(path) if path == &long_running_path
+                )));
+                assert!(reads.iter().any(|read| matches!(
+                    read,
+                    replay::ObservedFileRead::MetadataProbe(path) if path == &historical_path
+                )));
+                assert!(!reads.iter().any(|read| matches!(
+                    read,
+                    replay::ObservedFileRead::ParentUsage(path) if path == &historical_path
+                )));
+            }
 
             let unbounded = load_groups_from_directory(
                 &fixture.path("sessions"),

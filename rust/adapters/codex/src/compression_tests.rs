@@ -5,6 +5,7 @@ use serde_json::json;
 
 use crate::{
     PricingMap,
+    aggregate::load_groups,
     cli::{AgentReportKind, CodexSpeed, SharedArgs},
     load_codex_events_from_directory, load_codex_events_with_detection, paths, report_json,
 };
@@ -267,6 +268,111 @@ fn dates_headless_usage_from_the_encoding_opened_after_migration() {
 
     assert_eq!(visited.len(), 1);
     assert_eq!(visited[0].timestamp, "2026-10-14T12:00:00.000Z");
+}
+
+#[test]
+fn removes_inherited_usage_when_parent_and_child_are_compressed() {
+    let fixture = Fixture::new();
+    let _ = write_compressed(
+        &fixture,
+        "a-parent.jsonl.zst",
+        &[
+            json!({"type": "session_meta", "payload": {"id": "parent"}}).to_string(),
+            usage_log("2026-10-14T00:00:00Z", 100),
+        ]
+        .join("\n"),
+    );
+    let _ = write_compressed(
+        &fixture,
+        "b-child.jsonl.zst",
+        &[
+            json!({"timestamp": "2026-10-14T00:01:00Z", "type": "session_meta",
+                "payload": {"id": "child", "forked_from_id": "parent"}})
+            .to_string(),
+            usage_log("2026-10-14T00:01:00Z", 100),
+            usage_log("2026-10-14T00:02:00Z", 50),
+        ]
+        .join("\n"),
+    );
+
+    for single_thread in [true, false] {
+        let events = load_codex_events_from_directory(fixture.root(), single_thread).unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(total_tokens(&events), 190);
+        let child = events
+            .iter()
+            .find(|event| event.session_id == "b-child")
+            .unwrap();
+        assert_eq!(child.total_tokens, 70);
+    }
+}
+
+#[test]
+fn uses_a_compressed_archived_parent_outside_the_selected_date_range() {
+    let fixture = Fixture::new();
+    let parent = write_compressed(
+        &fixture,
+        "codex/archived_sessions/2026/09/01/parent.jsonl.zst",
+        &[
+            json!({"type": "session_meta", "payload": {"id": "parent"}}).to_string(),
+            usage_log("2026-09-01T00:00:00Z", 100),
+        ]
+        .join("\n"),
+    );
+    paths::set_file_modified(
+        &parent,
+        crate::parse_ts_timestamp("2026-09-01T00:00:01Z").unwrap(),
+    );
+    let _ = fixture.write_file(
+        "codex/sessions/2026/10/14/child.jsonl",
+        [
+            json!({"timestamp": "2026-10-14T00:01:00Z", "type": "session_meta",
+                "payload": {"id": "child", "forked_from_id": "parent"}})
+            .to_string(),
+            usage_log("2026-10-14T00:01:00Z", 100),
+            usage_log("2026-10-14T00:02:00Z", 50),
+        ]
+        .join("\n"),
+    );
+    let _guard = EnvVarGuard::set("CODEX_HOME", fixture.path("codex"));
+
+    for single_thread in [true, false] {
+        let shared = SharedArgs {
+            since: Some("20261014".into()),
+            timezone: Some("UTC".into()),
+            single_thread,
+            ..SharedArgs::default()
+        };
+        let (events, detected) = load_codex_events_with_detection(&shared).unwrap();
+        assert!(detected);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].total_tokens, 70);
+        let groups = load_groups(&shared, AgentReportKind::Monthly).unwrap();
+        assert_eq!(groups["2026-10"].total_tokens, 70);
+    }
+}
+
+#[test]
+fn detects_a_rewritten_burst_in_a_compressed_child_without_its_parent() {
+    let fixture = Fixture::new();
+    let _ = write_compressed(
+        &fixture,
+        "child.jsonl.zst",
+        &[
+            json!({"timestamp": "2026-10-14T00:00:10Z", "type": "session_meta",
+                "payload": {"id": "child", "forked_from_id": "missing-parent"}})
+            .to_string(),
+            usage_log("2026-10-14T00:00:10.000Z", 100),
+            usage_log("2026-10-14T00:00:10.010Z", 200),
+            usage_log("2026-10-14T00:00:12Z", 50),
+        ]
+        .join("\n"),
+    );
+
+    let events = load_codex_events_from_directory(fixture.root(), true).unwrap();
+
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].total_tokens, 70);
 }
 
 #[test]

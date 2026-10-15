@@ -40,15 +40,22 @@ Relevant speed-setting event in Codex CLI 0.144.0 and later:
 - Token usage inherits the latest recognized setting in the rollout, starting at the following `turn_context` (personal). A settings event without a `service_tier` key leaves the previous tier in place (auto-review threads emit these); a tier that is present but unrecognized clears it so a stale value is not inherited.
 - `thread_settings_applied` is not emitted per turn, so short rollouts carry no tier at all and stay unclassified for report policy to resolve.
 
-MultiAgent V2 subagent and fork replay accounting:
+Subagent and fork replay accounting (`replay.rs`):
 
-- A child rollout can contain a copied prefix of its parent's token history.
-- This personal branch intentionally counts every distinct `token_count` row in
-  `thread_spawn` and `forked_from_id` files, including that inherited prefix.
-- Normal within-file cumulative-snapshot suppression still applies, so an exact
-  repeated cumulative total is not counted twice.
-- The copied rows are a personal usage-accounting convention, not evidence that
-  Codex billed the inherited history again.
+- A child rollout starts with a copy of its parent's token history. Its first line is
+  a `session_meta` naming the parent in `payload.forked_from_id` or
+  `payload.source.subagent.thread_spawn.parent_thread_id`.
+- The child's leading usage events that equal the parent's usage, in order, up to the
+  fork's `session_meta` timestamp, are the copy and are not counted. The first event
+  that differs, and everything after it, is the child's own usage.
+- When the parent log is missing or nothing matches, Codex rewrote the copy to the
+  fork instant: the leading burst of usage events written less than a second apart
+  is skipped instead.
+- Copied compactions are recognized by response ID against the parent's compactions
+  recorded before the fork.
+- The per-file event cache stores every event a file records and drops the copy
+  after loading. The append-aware group cache stores how far each fork that was
+  still inside its copy has matched, and resumes from there.
 
 Token mapping:
 
