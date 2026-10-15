@@ -124,6 +124,7 @@ fn load_base_rows(
                     "claude",
                     load_kind,
                     &loader_shared,
+                    pricing,
                     claude_source_files,
                     Vec::new(),
                     || load_claude_rows(load_kind, &loader_shared),
@@ -139,6 +140,7 @@ fn load_base_rows(
                     "codex",
                     load_kind,
                     &loader_shared,
+                    pricing,
                     codex::source_files,
                     vec!["policy=personal-replay-tier-and-append-v6".to_string()],
                     || load_codex_rows(load_kind, &loader_shared, pricing),
@@ -154,6 +156,7 @@ fn load_base_rows(
                     "opencode",
                     load_kind,
                     &loader_shared,
+                    pricing,
                     opencode::source_files,
                     Vec::new(),
                     || {
@@ -583,6 +586,11 @@ fn paths_overlap(left: &Path, right: &Path) -> bool {
 #[derive(Serialize, Deserialize)]
 struct CachedAgentRows {
     detected: bool,
+    /// The pricing each model in `rows` was costed with. The rows carry
+    /// computed costs, so they are reused only while these still match; a
+    /// refresh that prices a previously missing model, or changes a rate,
+    /// reloads them, while catalog churn for unused models does not.
+    model_prices: BTreeMap<String, String>,
     rows: Vec<CachedAllRow>,
 }
 
@@ -619,25 +627,68 @@ pub(super) fn load_agent_rows_cached(
     agent: &'static str,
     kind: AgentReportKind,
     shared: &SharedArgs,
+    pricing: &PricingMap,
     source_files: impl FnOnce() -> Result<Vec<PathBuf>>,
     extra_values: Vec<String>,
     load_rows: impl FnOnce() -> Result<AgentRows>,
 ) -> Result<AgentRows> {
+    const CACHE_DISCRIMINATOR: &str = "all-agent-rows-v4";
     let files = source_files()?;
     if files.is_empty() {
         return load_rows();
     }
     let signature =
         ccusage_adapter_common::cache::create_file_state_signature(&files, &extra_values);
-    let cached = ccusage_adapter_common::cache::load_source_value_with_cache(
+    if let Some((cached_signature, cached)) =
+        ccusage_adapter_common::cache::read_source_value_cache_entry::<CachedAgentRows>(
+            agent,
+            kind,
+            shared,
+            CACHE_DISCRIMINATOR,
+        )
+        && cached_signature == signature
+        && cached.model_prices == model_prices(&cached.rows, shared, pricing)
+    {
+        return Ok(cached.into());
+    }
+
+    let mut cached = CachedAgentRows::from(load_rows()?);
+    cached.model_prices = model_prices(&cached.rows, shared, pricing);
+    ccusage_adapter_common::cache::write_source_value_cache_entry(
         agent,
         kind,
         shared,
-        "all-agent-rows-v3",
+        CACHE_DISCRIMINATOR,
         &signature,
-        || load_rows().map(CachedAgentRows::from),
-    )?;
+        &cached,
+    );
     Ok(cached.into())
+}
+
+fn model_prices(
+    rows: &[CachedAllRow],
+    shared: &SharedArgs,
+    pricing: &PricingMap,
+) -> BTreeMap<String, String> {
+    fn collect_models<'a>(rows: &'a [CachedAllRow], models: &mut BTreeSet<&'a str>) {
+        for row in rows {
+            models.extend(row.models_used.iter().map(String::as_str));
+            models.extend(row.model_breakdowns.iter().map(|b| b.model_name.as_str()));
+            if let Some(breakdowns) = &row.agent_breakdowns {
+                collect_models(breakdowns, models);
+            }
+        }
+    }
+
+    if shared.no_cost {
+        return BTreeMap::new();
+    }
+    let mut models = BTreeSet::new();
+    collect_models(rows, &mut models);
+    models
+        .into_iter()
+        .map(|model| (model.to_string(), format!("{:?}", pricing.find(model))))
+        .collect()
 }
 
 fn claude_source_files() -> Result<Vec<PathBuf>> {
@@ -649,6 +700,7 @@ impl From<AgentRows> for CachedAgentRows {
     fn from(rows: AgentRows) -> Self {
         Self {
             detected: rows.detected,
+            model_prices: BTreeMap::new(),
             rows: rows.rows.iter().map(CachedAllRow::from).collect(),
         }
     }

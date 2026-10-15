@@ -90,12 +90,14 @@ fn caches_agent_rows_until_source_file_changes() {
         timezone: Some("UTC".to_string()),
         ..SharedArgs::default()
     };
+    let pricing = PricingMap::default();
     let mut load_count = 0;
 
     let first = load_agent_rows_cached(
         "claude",
         AgentReportKind::Daily,
         &shared,
+        &pricing,
         || Ok(vec![source.clone()]),
         Vec::new(),
         || {
@@ -108,6 +110,7 @@ fn caches_agent_rows_until_source_file_changes() {
         "claude",
         AgentReportKind::Daily,
         &shared,
+        &pricing,
         || Ok(vec![source.clone()]),
         Vec::new(),
         || Err(crate::cli_error("cache miss")),
@@ -118,6 +121,7 @@ fn caches_agent_rows_until_source_file_changes() {
         "claude",
         AgentReportKind::Daily,
         &shared,
+        &pricing,
         || Ok(vec![source.clone()]),
         Vec::new(),
         || {
@@ -130,6 +134,59 @@ fn caches_agent_rows_until_source_file_changes() {
     assert_eq!(first.rows.len(), 1);
     assert_eq!(second.rows.len(), 1);
     assert_eq!(third.rows.len(), 1);
+    assert_eq!(load_count, 2);
+}
+
+#[test]
+fn reloads_cached_agent_rows_only_when_a_used_model_price_changes() {
+    let cache_fixture = ccusage_test_support::Fixture::new();
+    let _cache_home =
+        ccusage_test_support::EnvVarGuard::set("XDG_CACHE_HOME", cache_fixture.root());
+    let source_fixture = ccusage_test_support::Fixture::new();
+    let source = source_fixture.write_file("source.jsonl", "usage");
+    let shared = SharedArgs {
+        timezone: Some("UTC".to_string()),
+        ..SharedArgs::default()
+    };
+    let rows_using_model = || {
+        let mut rows = test_agent_rows("codex");
+        rows.rows[0].models_used = vec!["ccusage-test-new-model".to_string()];
+        rows
+    };
+    let pricing_with = |json: &str| {
+        let mut pricing = PricingMap::default();
+        pricing.load_json(json);
+        pricing
+    };
+    let unpriced = pricing_with("{}");
+    let unrelated_model_priced = pricing_with(
+        r#"{"ccusage-test-other-model":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6}}"#,
+    );
+    let used_model_priced = pricing_with(
+        r#"{"ccusage-test-new-model":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6}}"#,
+    );
+    let mut load_count = 0;
+    let mut load = |pricing: &PricingMap| {
+        load_agent_rows_cached(
+            "codex",
+            AgentReportKind::Daily,
+            &shared,
+            pricing,
+            || Ok(vec![source.clone()]),
+            Vec::new(),
+            || {
+                load_count += 1;
+                Ok(rows_using_model())
+            },
+        )
+        .unwrap();
+    };
+
+    load(&unpriced);
+    load(&unrelated_model_priced);
+    load(&used_model_priced);
+    load(&used_model_priced);
+
     assert_eq!(load_count, 2);
 }
 
