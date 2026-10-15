@@ -142,7 +142,7 @@ fn load_base_rows(
                     &loader_shared,
                     pricing,
                     codex::source_files,
-                    vec!["policy=personal-replay-tier-and-append-v6".to_string()],
+                    vec!["policy=personal-replay-tier-compaction-and-append-v7".to_string()],
                     || load_codex_rows(load_kind, &loader_shared, pricing),
                 )
             }),
@@ -924,8 +924,10 @@ fn load_claude_rows(kind: AgentReportKind, shared: &SharedArgs) -> Result<AgentR
         });
     }
 
-    let mut summaries = claude::load_daily_summaries(shared, project_filter, false)?;
-    let detected = !summaries.is_empty();
+    let claude::DailySummaries {
+        mut summaries,
+        detected,
+    } = claude::load_daily_summaries_with_detection(shared, project_filter, false)?;
     filter_daily_summaries_by_date(&mut summaries, shared);
     Ok(AgentRows {
         rows: summary_rows("claude", summaries, false),
@@ -1070,7 +1072,8 @@ fn summary_rows(
                 .or(summary.session_id.as_ref())?
                 .clone();
             let total_tokens = summary.total_tokens();
-            if total_tokens == 0 {
+            // Cost-only rows, such as Copilot credits missing from modelMetrics, still bill.
+            if total_tokens == 0 && summary.total_cost == 0.0 {
                 return None;
             }
             let metadata = summary_metadata(&summary, include_project_path);

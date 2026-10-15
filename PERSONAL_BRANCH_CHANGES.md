@@ -8,6 +8,27 @@ need separate entries.
 
 ## Audit Baseline
 
+- Last audited: 2026-10-15.
+- Fast-forwarded local `main` from `873646f8` to `upstream/main` `7585339e`
+  (578 commits: 502 `chore(pricing)` snapshot updates, plus deps bumps,
+  releases through v20.0.33, and Codex, Claude, and Copilot fixes) and merged
+  it into `personal`. Conflicts concentrated in the Codex adapter, because
+  upstream built its new features on the fork-replay plan that personal
+  removed. Resolution:
+  - Adopted Zstandard-compressed rollouts (#1890, `reader.rs`), OpenAI Flex
+    pricing as a recorded tier and `--speed flex` (#1859), GPT-6 Sol, GPT-6.1
+    Sol, and GPT-6 Luna fast multipliers (#1855), and unreported compaction
+    usage (#1821) with response-ID dedupe and first-file attribution.
+  - Kept personal policies: copied fork history still counts (no
+    `replay.rs`, so upstream's replay-plan tests were dropped), tiers apply at
+    the following `turn_context` (Flex included), the historical fast windows
+    and 2x fast fallback stay, and auto mode still does not read `config.toml`
+    (upstream's `detect_codex_service_tier`/`toml` dependency were not taken).
+  - Compaction state lives in the serialized `CodexParserState`, so the
+    append-aware cache can match a marker appended after its usage record.
+    Compressed rollouts never resume from an offset; any change rebuilds.
+  - Cache keys bumped: `codex-groups-personal-v7`, `codex-events-personal-v6`,
+    `policy=personal-replay-tier-compaction-and-append-v7`.
 - Last audited: 2026-09-24.
 - Fast-forwarded local `main` from `1c67ec1c` to `upstream/main` `873646f8`
   (237 commits: 201 `chore(pricing)` snapshot updates plus deps bumps, the
@@ -85,9 +106,9 @@ Origins: `4dfd76cc`, `cd324ec6`, `24224a53`, and date-filtered tier parity
 
 - For Codex CLI v0.144.0 and newer session logs, keep `--speed auto` pricing
   based on each thread's persisted `thread_settings_applied` event. Recorded
-  `priority` and legacy `fast` tiers are fast; `default`, `flex`, missing, and
-  unknown tiers are standard. A new setting applies only after the following
-  `turn_context`.
+  `priority` and legacy `fast` tiers are fast, `flex` is Flex (adopted from
+  upstream on 2026-10-15), and `default`, missing, and unknown tiers are
+  standard. A new setting applies only after the following `turn_context`.
 - Do not infer the speed of v0.144.0+ logs from the user's current Codex
   `config.toml`. The setting is thread-specific and may change during a session.
 - Only pre-v0.144.0 logs without durable thread-tier metadata may use these
@@ -100,8 +121,8 @@ Origins: `4dfd76cc`, `cd324ec6`, `24224a53`, and date-filtered tier parity
   a date-filtered report skipped the historical-window resolution and priced
   untiered pre-v0.144.0 fast events at standard rates while the full cached
   report priced them at fast.
-- Keep explicit `--speed fast` and `--speed standard` as overrides of all
-  automatic detection.
+- Keep explicit `--speed fast`, `--speed flex`, and `--speed standard` as
+  overrides of all automatic detection.
 - Keep personal totals counting every Codex `token_count` row in
   `thread_spawn` subagent and `forked_from_id` session files, including copied
   parent history. This intentionally makes personal token and cost totals
@@ -120,7 +141,7 @@ Origins: `4dfd76cc`, `cd324ec6`, `24224a53`, and date-filtered tier parity
     it back to unclassified. These are deliberately different outcomes.
   - `"standard"` is accepted as an alias of `"default"`, and `"priority"` /
     `"fast"` both mean fast.
-  - When tiers merge, Standard wins ties over Fast.
+  - When tiers merge, Standard wins ties over Fast, and Fast over Flex.
 - Keep the personal 2x fast multiplier fallback in
   `rust/adapters/codex/src/report.rs`: use `pricing.fast_multiplier` when it is
   greater than 1.0, otherwise 2.0. Upstream instead reports standard pricing for

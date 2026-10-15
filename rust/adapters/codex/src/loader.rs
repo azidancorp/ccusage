@@ -122,7 +122,7 @@ fn read_codex_session_files_cached(
 ) -> Vec<CodexTokenUsageEvent> {
     ccusage_adapter_common::cache::load_file_rows_with_cache(
         "codex",
-        "codex-events-personal-v5",
+        "codex-events-personal-v6",
         files,
         |misses| {
             if single_thread {
@@ -189,15 +189,20 @@ fn dedupe_codex_events(events: &mut Vec<CodexTokenUsageEvent>) {
     let mut indexes = FxHashMap::<_, usize>::default();
     let mut deduped = Vec::<CodexTokenUsageEvent>::with_capacity(events.len());
     for event in events.drain(..) {
-        let key = (
-            CompactString::new(&event.timestamp),
-            event.model.as_deref().map(CompactString::new),
-            event.input_tokens,
-            event.cached_input_tokens,
-            event.cache_creation_tokens,
-            event.output_tokens,
-            event.reasoning_output_tokens,
-            event.total_tokens,
+        let key = event.response_id.as_deref().map_or_else(
+            || {
+                CodexEventDeduplicationKey::Usage(
+                    CompactString::new(&event.timestamp),
+                    event.model.as_deref().map(CompactString::new),
+                    event.input_tokens,
+                    event.cached_input_tokens,
+                    event.cache_creation_tokens,
+                    event.output_tokens,
+                    event.reasoning_output_tokens,
+                    event.total_tokens,
+                )
+            },
+            |response_id| CodexEventDeduplicationKey::Response(CompactString::new(response_id)),
         );
         if let Some(index) = indexes.get(&key).copied() {
             let retained = &mut deduped[index];
@@ -209,6 +214,21 @@ fn dedupe_codex_events(events: &mut Vec<CodexTokenUsageEvent>) {
         }
     }
     *events = deduped;
+}
+
+#[derive(Hash, PartialEq, Eq)]
+enum CodexEventDeduplicationKey {
+    Response(CompactString),
+    Usage(
+        CompactString,
+        Option<CompactString>,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+        u64,
+    ),
 }
 
 #[cfg(test)]
@@ -223,6 +243,7 @@ mod tests {
     fn codex_event(session_id: &str) -> CodexTokenUsageEvent {
         CodexTokenUsageEvent {
             session_id: session_id.to_string(),
+            response_id: None,
             timestamp: "2026-01-02T00:00:00.000Z".to_string(),
             model: Some("gpt-5".to_string()),
             input_tokens: 100,
@@ -320,6 +341,52 @@ mod tests {
         assert_eq!(events[5].service_tier, Some(crate::CodexServiceTier::Fast));
     }
 
+    #[test]
+    fn records_flex_service_tier_for_following_usage() {
+        let fixture = fs_fixture!({
+            "session.jsonl": [
+                json!({
+                    "timestamp": "2026-07-22T00:00:04.000Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "thread_settings_applied",
+                        "thread_settings": { "service_tier": "flex" },
+                    },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": "2026-07-22T00:00:04.500Z",
+                    "type": "turn_context",
+                    "payload": { "model": "gpt-6-astra" },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": "2026-07-22T00:00:05.000Z",
+                    "type": "event_msg",
+                    "payload": {
+                        "type": "token_count",
+                        "info": {
+                            "model": "gpt-6-astra",
+                            "last_token_usage": {
+                                "input_tokens": 10,
+                                "output_tokens": 1,
+                                "total_tokens": 11,
+                            },
+                        },
+                    },
+                })
+                .to_string(),
+            ]
+            .join("\n"),
+        });
+
+        let events = load_codex_events_from_directory(fixture.root(), true).unwrap();
+
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].service_tier, Some(crate::CodexServiceTier::Flex));
+        assert_eq!(events[0].input_tokens, 10);
+    }
+
     /// Codex emits `thread_settings_applied` without a `service_tier` key for
     /// auto-review threads. Such an event says nothing about the tier, so usage
     /// after it keeps the tier the rollout already recorded. A tier that is
@@ -377,7 +444,7 @@ mod tests {
                 settings("2026-07-22T00:00:04.000Z", json!({"service_tier": "standard"})),
                 turn_context("2026-07-22T00:00:04.500Z"),
                 token_count("2026-07-22T00:00:05.000Z", 30),
-                settings("2026-07-22T00:00:06.000Z", json!({"service_tier": "flex"})),
+                settings("2026-07-22T00:00:06.000Z", json!({"service_tier": "unknown"})),
                 turn_context("2026-07-22T00:00:06.500Z"),
                 token_count("2026-07-22T00:00:07.000Z", 40),
             ]
@@ -437,7 +504,7 @@ mod tests {
                     "type": "event_msg",
                     "payload": {
                         "type": "thread_settings_applied",
-                        "thread_settings": { "service_tier": "flex" },
+                        "thread_settings": { "service_tier": "unknown" },
                     },
                 })
                 .to_string(),
@@ -472,6 +539,21 @@ mod tests {
     fn dedupes_matching_codex_usage_events_from_distinct_sessions() {
         let mut events = vec![codex_event("session-a"), codex_event("session-b")];
 
+        dedupe_codex_events(&mut events);
+
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].session_id, "session-a");
+    }
+
+    #[test]
+    fn dedupes_compaction_usage_by_response_id() {
+        let mut first = codex_event("session-a");
+        first.response_id = Some("response-1".to_string());
+        let mut copied = codex_event("session-b");
+        copied.response_id = Some("response-1".to_string());
+        copied.model = Some("gpt-reserve".to_string());
+
+        let mut events = vec![first, copied];
         dedupe_codex_events(&mut events);
 
         assert_eq!(events.len(), 1);

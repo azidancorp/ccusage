@@ -17,6 +17,7 @@ impl From<CodexSpeed> for CodexSpeedPolicy {
             CodexSpeed::Auto => Self::Auto(CodexServiceTier::Standard),
             CodexSpeed::Standard => Self::Forced(CodexServiceTier::Standard),
             CodexSpeed::Fast => Self::Forced(CodexServiceTier::Fast),
+            CodexSpeed::Flex => Self::Forced(CodexServiceTier::Flex),
         }
     }
 }
@@ -26,6 +27,7 @@ pub fn resolve_codex_speed(requested: CodexSpeed) -> CodexSpeedPolicy {
         CodexSpeed::Auto => CodexSpeedPolicy::Auto(CodexServiceTier::Standard),
         CodexSpeed::Standard => CodexSpeedPolicy::Forced(CodexServiceTier::Standard),
         CodexSpeed::Fast => CodexSpeedPolicy::Forced(CodexServiceTier::Fast),
+        CodexSpeed::Flex => CodexSpeedPolicy::Forced(CodexServiceTier::Flex),
     }
 }
 

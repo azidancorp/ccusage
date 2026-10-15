@@ -1,5 +1,6 @@
 use std::{
     borrow::Cow,
+    collections::{HashMap, HashSet},
     fs,
     io::{BufRead, BufReader, Seek, SeekFrom},
     path::Path,
@@ -12,9 +13,12 @@ use serde_json::Value;
 
 use crate::{CodexRawUsage, CodexServiceTier, CodexTokenUsageEvent, Result, TimestampMs};
 
-use super::types::{
-    CodexInfo, CodexLogEntry, CodexModelMetadata, CodexPayload, CodexResultFields,
-    CodexSessionLogEntry, CodexTimestamp,
+use super::{
+    reader::{open_rollout_reader, uncompressed_rollout_path},
+    types::{
+        CodexInfo, CodexLogEntry, CodexModelMetadata, CodexPayload, CodexResultFields,
+        CodexSessionLogEntry, CodexTimestamp,
+    },
 };
 
 static EVENT_MSG_TYPE_FINDER: LazyLock<Finder<'static>> =
@@ -25,6 +29,10 @@ static TOKEN_COUNT_TYPE_FINDER: LazyLock<Finder<'static>> =
     LazyLock::new(|| Finder::new(br#""type":"token_count""#));
 static THREAD_SETTINGS_APPLIED_TYPE_FINDER: LazyLock<Finder<'static>> =
     LazyLock::new(|| Finder::new(br#""type":"thread_settings_applied""#));
+static TOKEN_USAGE_RECORD_TYPE_FINDER: LazyLock<Finder<'static>> =
+    LazyLock::new(|| Finder::new(br#""type":"token_usage_record""#));
+static COMPACTED_TYPE_FINDER: LazyLock<Finder<'static>> =
+    LazyLock::new(|| Finder::new(br#""type":"compacted""#));
 static THREAD_SETTINGS_APPLIED_FINDER: LazyLock<Finder<'static>> =
     LazyLock::new(|| Finder::new(b"thread_settings_applied"));
 static COMPACT_TYPE_FIELD_FINDER: LazyLock<Finder<'static>> =
@@ -70,12 +78,30 @@ pub(super) struct CodexParserState {
     pub(super) current_model_is_fallback: bool,
     pub(super) current_service_tier: Option<CodexServiceTier>,
     pending_service_tier: Option<PendingCodexServiceTier>,
+    // Serialized with the rest so an appended `compacted` marker can still
+    // match a usage record from the already-parsed part of the file.
+    compaction_usage: CodexCompactionUsageState,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct CodexCompactionUsageState {
+    compacted_response_ids: HashSet<String>,
+    pending_usage: HashMap<String, CodexPendingUsage>,
+    emitted_response_ids: HashSet<String>,
+    latest_usage_response_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CodexPendingUsage {
+    event: CodexTokenUsageEvent,
+    thread_token_usage: Option<CodexRawUsage>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 enum PendingCodexServiceTier {
     Standard,
     Fast,
+    Flex,
     Unknown,
 }
 
@@ -84,6 +110,7 @@ impl PendingCodexServiceTier {
         match self {
             Self::Standard => Some(CodexServiceTier::Standard),
             Self::Fast => Some(CodexServiceTier::Fast),
+            Self::Flex => Some(CodexServiceTier::Flex),
             Self::Unknown => None,
         }
     }
@@ -106,16 +133,26 @@ pub(super) fn visit_codex_session_file_from_offset(
     mut state: CodexParserState,
     mut visit: impl FnMut(CodexTokenUsageEvent) -> Result<()>,
 ) -> Result<CodexParserState> {
-    let Ok(mut file) = fs::File::open(path) else {
-        return Ok(state);
+    let (mut reader, opened_path) = if offset == 0 {
+        let Ok(opened) = open_rollout_reader(path) else {
+            return Ok(state);
+        };
+        opened
+    } else {
+        // Only plain rollouts resume from an offset; callers rebuild compressed
+        // ones, whose byte length does not track the decoded stream.
+        let Ok(mut file) = fs::File::open(path) else {
+            return Ok(state);
+        };
+        if file.seek(SeekFrom::Start(offset)).is_err() {
+            return Ok(state);
+        }
+        let reader: Box<dyn BufRead> = Box::new(BufReader::with_capacity(128 * 1024, file));
+        (reader, path.to_path_buf())
     };
-    if offset > 0 && file.seek(SeekFrom::Start(offset)).is_err() {
-        return Ok(state);
-    }
-    let mut reader = BufReader::with_capacity(128 * 1024, file);
     let mut line = Vec::new();
     let session_id = codex_session_id(sessions_dir, path);
-    let fallback_timestamp = file_modified_timestamp(path);
+    let fallback_timestamp = file_modified_timestamp(&opened_path);
 
     loop {
         line.clear();
@@ -169,6 +206,108 @@ fn visit_codex_session_entry(
     visit: &mut impl FnMut(CodexTokenUsageEvent) -> Result<()>,
 ) -> Result<()> {
     let entry_type = value.entry_type.as_deref();
+    if entry_type == Some("compacted") {
+        let Some(response_id) = value
+            .payload
+            .as_ref()
+            .and_then(|payload| payload.compaction_response_id.as_deref())
+            .map(str::trim)
+            .filter(|response_id| !response_id.is_empty())
+        else {
+            return Ok(());
+        };
+        let response_id = response_id.to_string();
+        let compaction_usage = &mut state.compaction_usage;
+        compaction_usage
+            .compacted_response_ids
+            .insert(response_id.clone());
+        if let Some(pending) = compaction_usage.pending_usage.remove(&response_id)
+            && compaction_usage.emitted_response_ids.insert(response_id)
+        {
+            visit(pending.event)?;
+        }
+        return Ok(());
+    }
+    if entry_type == Some("token_usage_record") {
+        let Some(payload) = value.payload.as_ref() else {
+            return Ok(());
+        };
+        let Some(response_id) = payload
+            .response_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|response_id| !response_id.is_empty())
+        else {
+            return Ok(());
+        };
+        let response_id = response_id.to_string();
+        let compaction_usage = &mut state.compaction_usage;
+        if compaction_usage.emitted_response_ids.contains(&response_id) {
+            return Ok(());
+        }
+        let Some(timestamp) = codex_session_timestamp(value.timestamp.as_ref()) else {
+            return Ok(());
+        };
+        let Some(raw_usage) = payload.usage.map(normalize_codex_raw_usage) else {
+            return Ok(());
+        };
+        if raw_usage.input_tokens == 0
+            && raw_usage.cached_input_tokens == 0
+            && raw_usage.cache_creation_tokens == 0
+            && raw_usage.output_tokens == 0
+            && raw_usage.reasoning_output_tokens == 0
+            && raw_usage.total_tokens == 0
+        {
+            return Ok(());
+        }
+
+        let parsed_model = codex_model_from_payload(payload);
+        let model_was_inferred = parsed_model.is_none();
+        // A request record can name a different model, or never match a
+        // compaction. Neither case changes the surrounding turn's model.
+        let mut request_model = state.current_model.clone();
+        let mut request_model_is_fallback = state.current_model_is_fallback;
+        let (model, is_fallback_model) = resolve_codex_usage_model(
+            parsed_model,
+            &timestamp,
+            &mut request_model,
+            &mut request_model_is_fallback,
+        );
+        let event = CodexTokenUsageEvent {
+            session_id: session_id.to_string(),
+            response_id: Some(response_id.clone()),
+            timestamp,
+            model,
+            input_tokens: raw_usage.input_tokens,
+            cached_input_tokens: raw_usage.cached_input_tokens,
+            cache_creation_tokens: raw_usage.cache_creation_tokens,
+            output_tokens: raw_usage.output_tokens,
+            reasoning_output_tokens: raw_usage.reasoning_output_tokens,
+            total_tokens: raw_usage.total_tokens,
+            is_fallback_model: is_fallback_model || model_was_inferred,
+            service_tier: state.current_service_tier,
+        };
+
+        compaction_usage.latest_usage_response_id = Some(response_id.clone());
+
+        if compaction_usage
+            .compacted_response_ids
+            .contains(&response_id)
+        {
+            if compaction_usage.emitted_response_ids.insert(response_id) {
+                visit(event)?;
+            }
+        } else {
+            compaction_usage
+                .pending_usage
+                .entry(response_id)
+                .or_insert(CodexPendingUsage {
+                    event,
+                    thread_token_usage: payload.thread_token_usage.map(normalize_codex_raw_usage),
+                });
+        }
+        return Ok(());
+    }
     if entry_type == Some("turn_context") {
         if let Some(service_tier) = state.pending_service_tier.take() {
             state.current_service_tier = service_tier.resolve();
@@ -202,6 +341,7 @@ fn visit_codex_session_entry(
             state.pending_service_tier = Some(match codex_service_tier(recorded) {
                 Some(CodexServiceTier::Standard) => PendingCodexServiceTier::Standard,
                 Some(CodexServiceTier::Fast) => PendingCodexServiceTier::Fast,
+                Some(CodexServiceTier::Flex) => PendingCodexServiceTier::Flex,
                 None => PendingCodexServiceTier::Unknown,
             });
         }
@@ -238,6 +378,31 @@ fn visit_codex_session_entry(
         return Ok(());
     }
 
+    // Local compaction emits an advancing token_count between the response
+    // record and its marker. Remote v2 compaction omits that advance, so only
+    // the latter needs an extra event. Matching the latest response keeps an
+    // unrelated request with identical token counts from consuming it.
+    if cumulative_advanced
+        && let Some(response_id) = state.compaction_usage.latest_usage_response_id.as_ref()
+        && state
+            .compaction_usage
+            .pending_usage
+            .get(response_id)
+            .is_some_and(|pending| {
+                pending.event.raw_usage() == raw_usage
+                    || pending.thread_token_usage.zip(total_usage).is_some_and(
+                        |(recorded, total)| recorded == normalize_codex_raw_usage(total),
+                    )
+            })
+    {
+        let response_id = response_id.clone();
+        state.compaction_usage.pending_usage.remove(&response_id);
+        state
+            .compaction_usage
+            .emitted_response_ids
+            .insert(response_id);
+    }
+
     let parsed_model =
         codex_model_from_payload(payload).or_else(|| info.and_then(codex_model_from_info));
     let (model, is_fallback_model) = resolve_codex_usage_model(
@@ -249,6 +414,7 @@ fn visit_codex_session_entry(
 
     visit(CodexTokenUsageEvent {
         session_id: session_id.to_string(),
+        response_id: None,
         timestamp,
         model,
         input_tokens: raw_usage.input_tokens,
@@ -340,6 +506,7 @@ fn visit_codex_exec_usage_event(
     );
     visit(CodexTokenUsageEvent {
         session_id: session_id.to_string(),
+        response_id: None,
         timestamp: timestamps.event,
         model,
         input_tokens: raw_usage.input_tokens,
@@ -360,6 +527,7 @@ fn codex_service_tier(value: &str) -> Option<CodexServiceTier> {
         // (Codex Desktop writes "standard"), not on the CLI version.
         "default" | "standard" => Some(CodexServiceTier::Standard),
         "fast" | "priority" => Some(CodexServiceTier::Fast),
+        "flex" => Some(CodexServiceTier::Flex),
         _ => None,
     }
 }
@@ -372,6 +540,8 @@ fn codex_line_usage_kind(line: &[u8]) -> Option<CodexLineKind> {
     if TURN_CONTEXT_TYPE_FINDER.find(line).is_some()
         || has_token_count
         || has_thread_settings_applied
+        || TOKEN_USAGE_RECORD_TYPE_FINDER.find(line).is_some()
+        || COMPACTED_TYPE_FINDER.find(line).is_some()
     {
         return Some(CodexLineKind::Session);
     }
@@ -379,19 +549,33 @@ fn codex_line_usage_kind(line: &[u8]) -> Option<CodexLineKind> {
     let has_nested_token_count = !has_event_msg
         && has_compact_type
         && line.len() < 64 * 1024
-        && TOKEN_COUNT_TYPE_FINDER.find(line).is_some();
+        && memchr::memmem::find(line, b"token_count").is_some();
     let has_nested_thread_settings_applied = !has_event_msg
         && has_compact_type
         && line.len() < 64 * 1024
         && THREAD_SETTINGS_APPLIED_FINDER.find(line).is_some();
+    let has_compaction_type = memchr::memmem::find(line, b"token_usage_record").is_some()
+        || memchr::memmem::find(line, b"compacted").is_some();
     if has_event_msg
+        || memchr::memmem::find(line, b"turn_context").is_some()
         || has_nested_token_count
         || has_nested_thread_settings_applied
+        || has_compaction_type
         || !has_compact_type
     {
-        let (has_turn_context, has_event_msg, has_token_count, has_thread_settings_applied) =
-            codex_line_type_flags(line);
-        if has_turn_context || (has_event_msg && (has_token_count || has_thread_settings_applied)) {
+        let (
+            has_turn_context,
+            has_event_msg,
+            has_token_count,
+            has_thread_settings_applied,
+            has_token_usage_record,
+            has_compacted,
+        ) = codex_line_type_flags(line);
+        if has_turn_context
+            || has_token_usage_record
+            || has_compacted
+            || (has_event_msg && (has_token_count || has_thread_settings_applied))
+        {
             return Some(CodexLineKind::Session);
         }
     }
@@ -404,12 +588,14 @@ fn codex_line_usage_kind(line: &[u8]) -> Option<CodexLineKind> {
     None
 }
 
-fn codex_line_type_flags(line: &[u8]) -> (bool, bool, bool, bool) {
+fn codex_line_type_flags(line: &[u8]) -> (bool, bool, bool, bool, bool, bool) {
     let mut start = 0;
     let mut has_turn_context = false;
     let mut has_event_msg = false;
     let mut has_token_count = false;
     let mut has_thread_settings_applied = false;
+    let mut has_token_usage_record = false;
+    let mut has_compacted = false;
     while let Some(index) = TYPE_KEY_FINDER.find(&line[start..]) {
         let key_start = start + index;
         let mut cursor = skip_json_whitespace(line, key_start + br#""type""#.len());
@@ -428,12 +614,20 @@ fn codex_line_type_flags(line: &[u8]) -> (bool, bool, bool, bool) {
         has_token_count |= json_string_value_matches(line, cursor, b"token_count");
         has_thread_settings_applied |=
             json_string_value_matches(line, cursor, b"thread_settings_applied");
-        if has_turn_context || (has_event_msg && (has_token_count || has_thread_settings_applied)) {
+        has_token_usage_record |= json_string_value_matches(line, cursor, b"token_usage_record");
+        has_compacted |= json_string_value_matches(line, cursor, b"compacted");
+        if has_turn_context
+            || has_token_usage_record
+            || has_compacted
+            || (has_event_msg && (has_token_count || has_thread_settings_applied))
+        {
             return (
                 has_turn_context,
                 has_event_msg,
                 has_token_count,
                 has_thread_settings_applied,
+                has_token_usage_record,
+                has_compacted,
             );
         }
         start = cursor.saturating_add(1);
@@ -443,6 +637,8 @@ fn codex_line_type_flags(line: &[u8]) -> (bool, bool, bool, bool) {
         has_event_msg,
         has_token_count,
         has_thread_settings_applied,
+        has_token_usage_record,
+        has_compacted,
     )
 }
 
@@ -569,7 +765,7 @@ fn codex_is_leap_year(year: u16) -> bool {
 
 fn codex_session_id(sessions_dir: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(sessions_dir).unwrap_or(path);
-    let mut session_id = relative
+    let mut session_id = uncompressed_rollout_path(relative)
         .with_extension("")
         .components()
         .filter_map(|component| component.as_os_str().to_str())
@@ -988,6 +1184,8 @@ fn subtract_codex_raw_usage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ccusage_test_support::fs_fixture;
+    use serde_json::json;
 
     #[test]
     fn maps_recorded_service_tier_spellings() {
@@ -996,7 +1194,7 @@ mod tests {
             ("default", Some(CodexServiceTier::Standard)),
             ("priority", Some(CodexServiceTier::Fast)),
             ("fast", Some(CodexServiceTier::Fast)),
-            ("flex", None),
+            ("flex", Some(CodexServiceTier::Flex)),
             ("", None),
         ] {
             assert_eq!(
@@ -1021,6 +1219,20 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_compaction_usage_lines_with_json_whitespace() {
+        for line in [
+            br#"{"type":"token_usage_record","payload":{}}"#.as_slice(),
+            br#"{ "type" : "token_usage_record", "payload" : {} }"#.as_slice(),
+            br#"{ "type" : "compacted", "payload" : {} }"#.as_slice(),
+        ] {
+            assert!(matches!(
+                codex_line_usage_kind(line),
+                Some(CodexLineKind::Session)
+            ));
+        }
+    }
+
+    #[test]
     fn loads_codex_auto_review_fallbacks_from_models_dev_snapshot() {
         let fallbacks = codex_auto_review_fallback_models();
 
@@ -1035,5 +1247,167 @@ mod tests {
                 .windows(2)
                 .all(|window| window[0].released_on > window[1].released_on)
         );
+    }
+
+    #[test]
+    fn counts_only_usage_records_linked_to_compaction_events() {
+        let token_count = |timestamp: &str| {
+            json!({
+                "timestamp": timestamp,
+                "type": "event_msg",
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "total_token_usage": {
+                            "input_tokens": 100,
+                            "cached_input_tokens": 80,
+                            "output_tokens": 20,
+                            "reasoning_output_tokens": 0,
+                            "total_tokens": 120,
+                        },
+                    },
+                },
+            })
+            .to_string()
+        };
+        let token_usage_record = |timestamp: &str, response_id: &str, input_tokens: u64| {
+            json!({
+                "timestamp": timestamp,
+                "type": "token_usage_record",
+                "payload": {
+                    "response_id": response_id,
+                    "usage": {
+                        "input_tokens": input_tokens,
+                        "cached_input_tokens": input_tokens - 20,
+                        "output_tokens": 20,
+                        "reasoning_output_tokens": 0,
+                        "total_tokens": input_tokens + 20,
+                    },
+                },
+            })
+            .to_string()
+        };
+        let fixture = fs_fixture!({
+            "session.jsonl": [
+                json!({
+                    "timestamp": "2026-09-01T00:00:00.000Z",
+                    "type": "turn_context",
+                    "payload": { "model": "gpt-reserve" },
+                })
+                .to_string(),
+                token_count("2026-09-01T00:00:01.000Z"),
+                token_usage_record("2026-09-01T00:00:02.000Z", "compact-before", 300),
+                json!({
+                    "timestamp": "2026-09-01T00:00:03.000Z",
+                    "type": "compacted",
+                    "payload": { "compaction_response_id": "compact-before" },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": "2026-09-01T00:00:04.000Z",
+                    "type": "compacted",
+                    "payload": { "compaction_response_id": "compact-before" },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": "2026-09-01T00:00:05.000Z",
+                    "type": "compacted",
+                    "payload": { "compaction_response_id": "compact-after" },
+                })
+                .to_string(),
+                token_usage_record("2026-09-01T00:00:06.000Z", "compact-after", 200),
+                token_usage_record("2026-09-01T00:00:07.000Z", "not-a-compaction", 500),
+                token_count("2026-09-01T00:00:08.000Z"),
+            ]
+            .join("\n"),
+        });
+
+        let events = crate::load_codex_events_from_directory(fixture.root(), true).unwrap();
+
+        assert_eq!(events.len(), 3);
+        let compacted_usages = events
+            .iter()
+            .filter(|event| event.input_tokens > 100)
+            .collect::<Vec<_>>();
+        assert_eq!(compacted_usages.len(), 2);
+        assert_eq!(compacted_usages[0].input_tokens, 300);
+        assert_eq!(compacted_usages[0].cached_input_tokens, 280);
+        assert_eq!(compacted_usages[0].output_tokens, 20);
+        assert_eq!(compacted_usages[0].total_tokens, 320);
+        assert_eq!(compacted_usages[0].model.as_deref(), Some("gpt-reserve"));
+        assert!(compacted_usages[0].is_fallback_model);
+        assert_eq!(compacted_usages[1].input_tokens, 200);
+    }
+
+    #[test]
+    fn usage_record_models_do_not_replace_the_active_turn_model() {
+        for marker in [
+            r#"{"type":"compacted","payload":{"compaction_response_id":"response-1"}}"#,
+            r#"{"type":"compacted","payload":{"compaction_response_id":"different-response"}}"#,
+        ] {
+            let fixture = fs_fixture!({
+                "session.jsonl": [
+                    r#"{"type":"turn_context","payload":{"model":"gpt-5"}}"#,
+                    r#"{"timestamp":"2026-09-01T00:00:01Z","type":"token_usage_record","payload":{"response_id":"response-1","model":"gpt-5-mini","usage":{"input_tokens":300,"output_tokens":30}}}"#,
+                    marker,
+                    r#"{"timestamp":"2026-09-01T00:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100,"output_tokens":20}}}}"#,
+                ].join("\n"),
+            });
+            let events = crate::load_codex_events_from_directory(fixture.root(), true).unwrap();
+            assert_eq!(events.last().unwrap().model.as_deref(), Some("gpt-5"));
+            assert!(!events.last().unwrap().is_fallback_model);
+        }
+    }
+
+    #[test]
+    fn recognizes_spaced_compaction_types_with_compact_nested_types() {
+        for line in [
+            br#"{"type" : "token_usage_record","payload":{"type":"request"}}"#.as_slice(),
+            br#"{"type" : "compacted","payload":{"type":"summary"}}"#.as_slice(),
+        ] {
+            assert!(matches!(
+                codex_line_usage_kind(line),
+                Some(CodexLineKind::Session)
+            ));
+        }
+    }
+
+    #[test]
+    fn loads_token_counts_with_spaces_after_type_colons() {
+        let fixture = fs_fixture!({
+            "session.jsonl": [
+                r#"{"type": "turn_context", "payload": {"model": "gpt-5-mini"}}"#,
+                r#"{"timestamp": "2026-09-01T00:00:01Z", "type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 100, "output_tokens": 20}}}}"#,
+            ].join("\n"),
+        });
+        let events = crate::load_codex_events_from_directory(fixture.root(), true).unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].total_tokens, 120);
+        assert_eq!(events[0].model.as_deref(), Some("gpt-5-mini"));
+    }
+    #[test]
+    fn counts_compaction_usage_without_changing_cumulative_baseline() {
+        let fixture = ccusage_test_support::fs_fixture!({
+            "session.jsonl": [
+                r#"{"type":"turn_context","payload":{"model":"gpt-5"}}"#,
+                r#"{"timestamp":"2026-09-01T00:00:01Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"output_tokens":20}}}}"#,
+                r#"{"timestamp":"2026-09-01T00:00:02Z","type":"token_usage_record","payload":{"response_id":"compaction-1","usage":{"input_tokens":300,"cached_input_tokens":200,"output_tokens":30}}}"#,
+                r#"{"timestamp":"2026-09-01T00:00:03Z","type":"compacted","payload":{"compaction_response_id":"compaction-1"}}"#,
+                r#"{"timestamp":"2026-09-01T00:00:04Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":150,"output_tokens":30}}}}"#,
+            ].join("\n"),
+        });
+        let events = crate::load_codex_events_from_directory(fixture.root(), true).unwrap();
+
+        assert_eq!(events.len(), 3);
+        assert_eq!(
+            events
+                .iter()
+                .map(|event| event.total_tokens)
+                .collect::<Vec<_>>(),
+            [120, 330, 60]
+        );
+        assert_eq!(events[1].cached_input_tokens, 200);
+        assert_eq!(events[1].model.as_deref(), Some("gpt-5"));
+        assert!(events[1].is_fallback_model);
     }
 }

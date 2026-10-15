@@ -19,15 +19,23 @@ use crate::{
     week_start,
 };
 
-use super::{parser, paths};
+use super::{parser, paths, reader};
 
 use ccusage_adapter_common::cache::FileState;
 
-const CODEX_GROUPS_CACHE_DISCRIMINATOR: &str = "codex-groups-personal-v6";
-const CODEX_GROUPS_POLICY: &str = "personal-replay-tier-and-append-v6";
+const CODEX_GROUPS_CACHE_DISCRIMINATOR: &str = "codex-groups-personal-v7";
+const CODEX_GROUPS_POLICY: &str = "personal-replay-tier-compaction-and-append-v7";
+
+/// Compaction requests dedupe by response id, because a fork copies them
+/// verbatim; ordinary usage dedupes by its payload.
+#[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
+enum CodexEventKey {
+    Response(CompactString),
+    Usage(CodexUsageKey),
+}
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Serialize, Deserialize)]
-struct CodexEventKey {
+struct CodexUsageKey {
     session_hash: u64,
     session_len: usize,
     timestamp_ms: i64,
@@ -46,6 +54,14 @@ struct CodexDedupeRecord {
     service_tier: Option<CodexServiceTier>,
     model: CompactString,
     session_id: Option<CompactString>,
+    compaction: Option<Box<CodexCompactionEvent>>,
+}
+
+#[derive(Debug, Clone)]
+struct CodexCompactionEvent {
+    file_index: usize,
+    timestamp: crate::TimestampMs,
+    event: CodexTokenUsageEvent,
 }
 
 type CodexDedupeMap = FxHashMap<CodexEventKey, CodexDedupeRecord>;
@@ -72,6 +88,7 @@ struct CodexAggregateRun<'a> {
     files: &'a [PathBuf],
     shared: &'a SharedArgs,
     kind: AgentReportKind,
+    file_offset: usize,
 }
 
 pub fn load_groups(
@@ -270,6 +287,7 @@ fn update_cached_groups_for_appends(
             Some(previous) if previous == current => {}
             Some(previous)
                 if current.size > previous.size
+                    && !reader::is_compressed_rollout(Path::new(file))
                     && cached.complete_lines.get(file).copied().unwrap_or(false)
                     && cached.parser_states.contains_key(file) =>
             {
@@ -295,7 +313,7 @@ fn update_cached_groups_for_appends(
     };
     let mut found_baseline_duplicate = false;
 
-    for (file, offset) in changed {
+    for (file_index, (file, offset)) in changed.into_iter().enumerate() {
         let Some(sessions_dir) = source_dirs.get(&file) else {
             return Ok(None);
         };
@@ -325,7 +343,14 @@ fn update_cached_groups_for_appends(
                     found_baseline_duplicate = true;
                     return Ok(());
                 }
-                add_event_to_groups_local(&event, kind, timezone.as_ref(), shared, &mut delta)
+                add_event_to_groups_local(
+                    &event,
+                    kind,
+                    timezone.as_ref(),
+                    shared,
+                    &mut delta,
+                    file_index,
+                )
             },
         )?;
         cached.parser_states.insert(file.clone(), next_state);
@@ -368,6 +393,7 @@ fn load_groups_from_sources_with_seen(
         .collect::<Vec<_>>();
     let mut groups = BTreeMap::new();
     let seen = create_dedupe_shards();
+    let mut file_offset = 0;
     for (group, files) in file_groups.iter().zip(&files_by_group) {
         if files.is_empty() {
             continue;
@@ -380,10 +406,12 @@ fn load_groups_from_sources_with_seen(
                     files,
                     shared,
                     kind,
+                    file_offset,
                 },
                 &seen,
             )?,
         );
+        file_offset += files.len();
     }
     apply_recorded_usage_from_shards(&mut groups, &seen, shared, kind);
     Ok((groups, collect_dedupe_shards(&seen)))
@@ -410,6 +438,7 @@ fn load_groups_from_directory_with_seen(
         files: &files,
         shared,
         kind,
+        file_offset: 0,
     };
     if shared.single_thread {
         let CodexAggregation { mut groups, seen } = aggregate_files_local_with_seen(&run)?;
@@ -439,8 +468,8 @@ fn aggregate_files(
     let mut groups = BTreeMap::new();
     let timezone =
         parse_tz(run.shared.timezone.as_deref()).or_else(|| Some(JiffTimeZone::system()));
-    for file in run.files {
-        aggregate_file(run, file, timezone.as_ref(), seen, &mut groups)?;
+    for (index, _) in run.files.iter().enumerate() {
+        aggregate_file(run, index, timezone.as_ref(), seen, &mut groups)?;
     }
     Ok(groups)
 }
@@ -466,7 +495,7 @@ fn aggregate_files_parallel(
                 let timezone = parse_tz(run.shared.timezone.as_deref())
                     .or_else(|| Some(JiffTimeZone::system()));
                 for index in chunk {
-                    aggregate_file(run, &run.files[index], timezone.as_ref(), seen, &mut groups)?;
+                    aggregate_file(run, index, timezone.as_ref(), seen, &mut groups)?;
                 }
                 Result::<BTreeMap<String, CodexGroup>>::Ok(groups)
             }));
@@ -487,13 +516,22 @@ fn aggregate_files_parallel(
 
 fn aggregate_file(
     run: &CodexAggregateRun<'_>,
-    file: &Path,
+    file_index: usize,
     timezone: Option<&JiffTimeZone>,
     seen: &CodexDedupeShards,
     groups: &mut BTreeMap<String, CodexGroup>,
 ) -> Result<()> {
+    let file = &run.files[file_index];
     parser::visit_codex_session_file(run.sessions_dir, file, |event| {
-        add_event_to_groups(&event, run.kind, timezone, run.shared, seen, groups)
+        add_event_to_groups(
+            &event,
+            run.kind,
+            timezone,
+            run.shared,
+            seen,
+            groups,
+            run.file_offset + file_index,
+        )
     })
 }
 
@@ -504,20 +542,28 @@ fn aggregate_files_local_with_seen(run: &CodexAggregateRun<'_>) -> Result<CodexA
     };
     let timezone =
         parse_tz(run.shared.timezone.as_deref()).or_else(|| Some(JiffTimeZone::system()));
-    for file in run.files {
-        aggregate_file_local(run, file, timezone.as_ref(), &mut aggregation)?;
+    for (index, _) in run.files.iter().enumerate() {
+        aggregate_file_local(run, index, timezone.as_ref(), &mut aggregation)?;
     }
     Ok(aggregation)
 }
 
 fn aggregate_file_local(
     run: &CodexAggregateRun<'_>,
-    file: &Path,
+    file_index: usize,
     timezone: Option<&JiffTimeZone>,
     aggregation: &mut CodexAggregation,
 ) -> Result<()> {
+    let file = &run.files[file_index];
     parser::visit_codex_session_file(run.sessions_dir, file, |event| {
-        add_event_to_groups_local(&event, run.kind, timezone, run.shared, aggregation)
+        add_event_to_groups_local(
+            &event,
+            run.kind,
+            timezone,
+            run.shared,
+            aggregation,
+            run.file_offset + file_index,
+        )
     })
 }
 
@@ -528,6 +574,7 @@ fn add_event_to_groups(
     shared: &SharedArgs,
     seen: &CodexDedupeShards,
     groups: &mut BTreeMap<String, CodexGroup>,
+    file_index: usize,
 ) -> Result<()> {
     let Some(model) = event.model.as_deref().filter(|model| !model.is_empty()) else {
         return Ok(());
@@ -535,7 +582,7 @@ fn add_event_to_groups(
     let model = crate::model_aliases::resolve_model_name(model);
     let timestamp = parse_ts_timestamp(&event.timestamp)
         .ok_or_else(|| crate::cli_error(format!("Invalid Codex timestamp: {}", event.timestamp)))?;
-    if !insert_event_key(event, timestamp, model.as_ref(), kind, seen) {
+    if !insert_event_key(event, timestamp, model.as_ref(), kind, seen, file_index) {
         return Ok(());
     }
     add_deduped_event_to_groups(
@@ -555,6 +602,7 @@ fn add_event_to_groups_local(
     timezone: Option<&JiffTimeZone>,
     shared: &SharedArgs,
     aggregation: &mut CodexAggregation,
+    file_index: usize,
 ) -> Result<()> {
     let Some(model) = event.model.as_deref().filter(|model| !model.is_empty()) else {
         return Ok(());
@@ -563,7 +611,15 @@ fn add_event_to_groups_local(
     let timestamp = parse_ts_timestamp(&event.timestamp)
         .ok_or_else(|| crate::cli_error(format!("Invalid Codex timestamp: {}", event.timestamp)))?;
     let key = codex_event_key(event, timestamp, model.as_ref(), kind);
-    if !insert_dedupe_record(&mut aggregation.seen, key, event, model.as_ref(), kind) {
+    if !insert_dedupe_record(
+        &mut aggregation.seen,
+        key,
+        event,
+        model.as_ref(),
+        kind,
+        timestamp,
+        file_index,
+    ) {
         return Ok(());
     }
     add_deduped_event_to_groups(
@@ -695,6 +751,7 @@ fn accumulate_codex_event_into_model_usage(
                 Some(&mut timestamped_usage.recorded_standard_usage)
             }
             Some(CodexServiceTier::Fast) => Some(&mut timestamped_usage.recorded_fast_usage),
+            Some(CodexServiceTier::Flex) => Some(&mut timestamped_usage.recorded_flex_usage),
             None => None,
         };
         if let Some(recorded_usage) = recorded_usage {
@@ -704,6 +761,7 @@ fn accumulate_codex_event_into_model_usage(
     let recorded_usage = match recorded_service_tier {
         Some(CodexServiceTier::Standard) => Some(&mut model_usage.recorded_standard_usage),
         Some(CodexServiceTier::Fast) => Some(&mut model_usage.recorded_fast_usage),
+        Some(CodexServiceTier::Flex) => Some(&mut model_usage.recorded_flex_usage),
         None => None,
     };
     if let Some(recorded_usage) = recorded_usage {
@@ -750,6 +808,7 @@ fn merge_recorded_codex_usage(
     let recorded_usage = match service_tier {
         CodexServiceTier::Standard => &mut model_usage.recorded_standard_usage,
         CodexServiceTier::Fast => &mut model_usage.recorded_fast_usage,
+        CodexServiceTier::Flex => &mut model_usage.recorded_flex_usage,
     };
     merge_codex_usage_bucket(recorded_usage, usage);
 
@@ -761,6 +820,7 @@ fn merge_recorded_codex_usage(
         let recorded_usage = match service_tier {
             CodexServiceTier::Standard => &mut timestamped_usage.recorded_standard_usage,
             CodexServiceTier::Fast => &mut timestamped_usage.recorded_fast_usage,
+            CodexServiceTier::Flex => &mut timestamped_usage.recorded_flex_usage,
         };
         merge_codex_usage_bucket(recorded_usage, usage);
     }
@@ -786,6 +846,31 @@ fn apply_recorded_usage_entries<'a>(
 ) {
     let timezone = parse_tz(shared.timezone.as_deref()).or_else(|| Some(JiffTimeZone::system()));
     for (key, record) in records {
+        if let Some(compaction) = &record.compaction {
+            // Workers may encounter a later file first. Compaction usage is
+            // added only after every worker has selected the first file's copy.
+            let service_tier =
+                super::speed::effective_service_tier(record.service_tier, compaction.timestamp);
+            if let Some(period) = codex_period_for(
+                compaction.timestamp,
+                Some(&compaction.event.session_id),
+                kind,
+                timezone.as_ref(),
+                shared,
+            ) {
+                accumulate_codex_event_into_group(
+                    groups.entry(period).or_default(),
+                    &compaction.event,
+                    &record.model,
+                    compaction.timestamp,
+                    service_tier,
+                );
+            }
+            continue;
+        }
+        let CodexEventKey::Usage(key) = key else {
+            continue;
+        };
         let timestamp = crate::TimestampMs::from_millis(key.timestamp_ms);
         let service_tier = super::speed::effective_service_tier(record.service_tier, timestamp);
         let Some(service_tier) = service_tier else {
@@ -868,6 +953,7 @@ fn insert_event_key(
     model: &str,
     kind: AgentReportKind,
     seen: &CodexDedupeShards,
+    file_index: usize,
 ) -> bool {
     let key = codex_event_key(event, timestamp, model, kind);
     let mut hasher = FxHasher::default();
@@ -879,6 +965,8 @@ fn insert_event_key(
         event,
         model,
         kind,
+        timestamp,
+        file_index,
     )
 }
 
@@ -888,9 +976,21 @@ fn insert_dedupe_record(
     event: &CodexTokenUsageEvent,
     model: &str,
     kind: AgentReportKind,
+    timestamp: crate::TimestampMs,
+    file_index: usize,
 ) -> bool {
     if let Some(record) = seen.get_mut(&key) {
         record.service_tier = merge_codex_service_tiers(record.service_tier, event.service_tier);
+        if let Some(compaction) = record.compaction.as_mut()
+            && file_index < compaction.file_index
+        {
+            compaction.file_index = file_index;
+            compaction.timestamp = timestamp;
+            compaction.event = event.clone();
+            record.model = CompactString::new(model);
+            record.session_id =
+                (kind == AgentReportKind::Session).then(|| CompactString::new(&event.session_id));
+        }
         return false;
     }
     seen.insert(
@@ -900,9 +1000,16 @@ fn insert_dedupe_record(
             model: CompactString::new(model),
             session_id: (kind == AgentReportKind::Session)
                 .then(|| CompactString::new(&event.session_id)),
+            compaction: event.response_id.as_ref().map(|_| {
+                Box::new(CodexCompactionEvent {
+                    file_index,
+                    timestamp,
+                    event: event.clone(),
+                })
+            }),
         },
     );
-    true
+    event.response_id.is_none()
 }
 
 fn codex_event_key(
@@ -911,12 +1018,15 @@ fn codex_event_key(
     model: &str,
     kind: AgentReportKind,
 ) -> CodexEventKey {
+    if let Some(response_id) = &event.response_id {
+        return CodexEventKey::Response(CompactString::new(response_id));
+    }
     let (session_hash, session_len) = if kind == AgentReportKind::Session {
         (hash_text(&event.session_id), event.session_id.len())
     } else {
         (0, 0)
     };
-    CodexEventKey {
+    CodexEventKey::Usage(CodexUsageKey {
         session_hash,
         session_len,
         timestamp_ms: timestamp.as_millis(),
@@ -928,7 +1038,7 @@ fn codex_event_key(
         output_tokens: event.output_tokens,
         reasoning_output_tokens: event.reasoning_output_tokens,
         total_tokens: event.total_tokens,
-    }
+    })
 }
 
 fn hash_text(value: &str) -> u64 {
@@ -977,6 +1087,7 @@ fn merge_codex_model_usage(target: &mut crate::CodexModelUsage, source: crate::C
         source.recorded_standard_usage,
     );
     merge_codex_usage_bucket(&mut target.recorded_fast_usage, source.recorded_fast_usage);
+    merge_codex_usage_bucket(&mut target.recorded_flex_usage, source.recorded_flex_usage);
     for (timestamp, usage) in source.timestamped_usage {
         let target_usage = target.timestamped_usage.entry(timestamp).or_default();
         merge_codex_usage_bucket(&mut target_usage.usage, usage.usage);
@@ -988,6 +1099,10 @@ fn merge_codex_model_usage(target: &mut crate::CodexModelUsage, source: crate::C
             &mut target_usage.recorded_fast_usage,
             usage.recorded_fast_usage,
         );
+        merge_codex_usage_bucket(
+            &mut target_usage.recorded_flex_usage,
+            usage.recorded_flex_usage,
+        );
     }
     target.is_fallback |= source.is_fallback;
 }
@@ -998,11 +1113,37 @@ pub fn aggregate_events(
     timezone: Option<&str>,
 ) -> Result<BTreeMap<String, CodexGroup>> {
     let mut groups = BTreeMap::new();
+    let mut seen_compaction_responses = FxHashSet::default();
+    let mut compaction_tiers = FxHashMap::default();
+    // Match loader and streaming aggregation: a copied record can supply a
+    // tier missing from the first copy, without changing its usage or owner.
+    for event in events {
+        if let Some(response_id) = event.response_id.as_deref()
+            && event
+                .model
+                .as_deref()
+                .is_some_and(|model| !model.is_empty())
+        {
+            let tier = compaction_tiers.entry(response_id).or_insert(None);
+            *tier = merge_codex_service_tiers(*tier, event.service_tier);
+        }
+    }
     let timezone = parse_tz(timezone).or_else(|| Some(JiffTimeZone::system()));
     for event in events {
         let Some(model) = event.model.as_deref().filter(|model| !model.is_empty()) else {
             continue;
         };
+        if let Some(response_id) = event.response_id.as_deref()
+            && !seen_compaction_responses.insert(response_id)
+        {
+            continue;
+        }
+        let merged_event = event.response_id.as_deref().map(|response_id| {
+            let mut merged = event.clone();
+            merged.service_tier = compaction_tiers[response_id];
+            merged
+        });
+        let event = merged_event.as_ref().unwrap_or(event);
         let timestamp = parse_ts_timestamp(&event.timestamp).ok_or_else(|| {
             crate::cli_error(format!("Invalid Codex timestamp: {}", event.timestamp))
         })?;
@@ -1070,6 +1211,7 @@ mod tests {
         // pre-cutoff personal usage at 1x while `ccusage codex daily` uses 2x.
         let event = |timestamp: &str| CodexTokenUsageEvent {
             session_id: "session-1".to_string(),
+            response_id: None,
             timestamp: timestamp.to_string(),
             model: Some("gpt-5.3-codex".to_string()),
             input_tokens: 1_000_000,
@@ -1103,6 +1245,59 @@ mod tests {
     }
 
     #[test]
+    fn compaction_attribution_uses_file_order_when_workers_finish_in_reverse() {
+        let first = CodexTokenUsageEvent {
+            session_id: "first-session".into(),
+            response_id: Some("response-1".into()),
+            timestamp: "2026-09-01T00:00:01Z".into(),
+            model: Some("gpt-5".into()),
+            input_tokens: 300,
+            cached_input_tokens: 0,
+            cache_creation_tokens: 0,
+            output_tokens: 20,
+            reasoning_output_tokens: 0,
+            total_tokens: 320,
+            is_fallback_model: true,
+            service_tier: Some(CodexServiceTier::Standard),
+        };
+        let mut copied = first.clone();
+        copied.session_id = "copied-session".into();
+        copied.timestamp = "2026-09-02T00:00:01Z".into();
+        copied.model = Some("gpt-5-mini".into());
+        copied.input_tokens = 500;
+        copied.total_tokens = 520;
+        copied.service_tier = Some(CodexServiceTier::Fast);
+        let shared = SharedArgs {
+            timezone: Some("UTC".into()),
+            ..SharedArgs::default()
+        };
+        let seen = create_dedupe_shards();
+        let mut groups = BTreeMap::new();
+        for (event, file_index) in [(&copied, 1), (&first, 0)] {
+            add_event_to_groups(
+                event,
+                AgentReportKind::Session,
+                None,
+                &shared,
+                &seen,
+                &mut groups,
+                file_index,
+            )
+            .unwrap();
+        }
+        apply_recorded_usage_from_shards(&mut groups, &seen, &shared, AgentReportKind::Session);
+
+        assert_eq!(groups.len(), 1);
+        let group = &groups["first-session"];
+        assert_eq!(group.total_tokens, 320);
+        assert_eq!(group.last_activity.as_deref(), Some("2026-09-01T00:00:01Z"));
+        assert_eq!(
+            group.models["gpt-5"].recorded_standard_usage.input_tokens,
+            300
+        );
+    }
+
+    #[test]
     fn selects_codex_period_for_each_report_kind() {
         let timestamp = parse_ts_timestamp("2026-05-29T08:01:00.000Z").unwrap();
         let timezone = parse_tz(Some("UTC")).unwrap();
@@ -1132,6 +1327,7 @@ mod tests {
     fn stores_timestamped_usage_only_for_time_dependent_models() {
         let event = |model: &str| CodexTokenUsageEvent {
             session_id: "session-1".to_string(),
+            response_id: None,
             timestamp: "2026-08-17T01:00:00.000Z".to_string(),
             model: Some(model.to_string()),
             input_tokens: 1_000_000,
@@ -1153,6 +1349,33 @@ mod tests {
 
         assert!(models["gpt-5"].timestamped_usage.is_empty());
         assert_eq!(models["deepseek-v4-flash"].timestamped_usage.len(), 1);
+    }
+
+    #[test]
+    fn records_flex_usage_in_model_buckets() {
+        let event = CodexTokenUsageEvent {
+            session_id: "session-1".to_string(),
+            timestamp: "2026-08-17T01:00:00.000Z".to_string(),
+            model: Some("gpt-test".to_string()),
+            input_tokens: 1_000,
+            cached_input_tokens: 100,
+            cache_creation_tokens: 50,
+            output_tokens: 25,
+            reasoning_output_tokens: 5,
+            total_tokens: 1_025,
+            is_fallback_model: false,
+            service_tier: Some(CodexServiceTier::Flex),
+            response_id: None,
+        };
+
+        let groups = aggregate_events(&[event], AgentReportKind::Daily, Some("UTC")).unwrap();
+        let usage = &groups["2026-08-17"].models["gpt-test"];
+
+        assert_eq!(usage.input_tokens, 1_000);
+        assert_eq!(usage.recorded_flex_usage.input_tokens, 1_000);
+        assert_eq!(usage.recorded_flex_usage.cached_input_tokens, 100);
+        assert_eq!(usage.recorded_flex_usage.cache_creation_tokens, 50);
+        assert_eq!(usage.recorded_flex_usage.output_tokens, 25);
     }
 
     #[test]
@@ -1328,7 +1551,7 @@ mod tests {
                     "type": "event_msg",
                     "payload": {
                         "type": "thread_settings_applied",
-                        "thread_settings": { "service_tier": "flex" },
+                        "thread_settings": { "service_tier": "unknown" },
                     },
                 })
                 .to_string(),
@@ -1387,6 +1610,70 @@ mod tests {
         assert_eq!(usage.input_tokens, 3);
         assert_eq!(usage.recorded_fast_usage.input_tokens, 1);
         assert_eq!(usage.recorded_standard_usage.input_tokens, 0);
+    }
+
+    #[test]
+    fn append_cache_matches_a_compaction_marker_appended_after_its_usage_record() {
+        let fixture = fs_fixture!({
+            "codex/sessions/session.jsonl": [
+                json!({
+                    "timestamp": "2026-09-01T00:00:00.000Z",
+                    "type": "turn_context",
+                    "payload": { "model": "gpt-test" },
+                })
+                .to_string(),
+                json!({
+                    "timestamp": "2026-09-01T00:00:01.000Z",
+                    "type": "token_usage_record",
+                    "payload": {
+                        "response_id": "compaction-1",
+                        "usage": { "input_tokens": 300, "output_tokens": 30 },
+                    },
+                })
+                .to_string(),
+            ]
+            .join("\n") + "\n",
+        });
+        let cache = Fixture::new();
+        let _env = EnvVarsGuard::set_many([
+            ("CODEX_HOME", Some(fixture.path("codex").into_os_string())),
+            (
+                "XDG_CACHE_HOME",
+                Some(cache.root().as_os_str().to_os_string()),
+            ),
+        ]);
+        let shared = SharedArgs {
+            json: true,
+            offline: true,
+            timezone: Some("UTC".to_string()),
+            ..SharedArgs::default()
+        };
+
+        // An unmatched usage record is not counted yet.
+        assert!(
+            load_groups(&shared, AgentReportKind::Daily)
+                .unwrap()
+                .is_empty()
+        );
+
+        let path = fixture.path("codex/sessions/session.jsonl");
+        let mut contents = std::fs::read_to_string(&path).unwrap();
+        contents.push_str(
+            &json!({
+                "timestamp": "2026-09-01T00:00:02.000Z",
+                "type": "compacted",
+                "payload": { "compaction_response_id": "compaction-1" },
+            })
+            .to_string(),
+        );
+        contents.push('\n');
+        std::fs::write(path, contents).unwrap();
+
+        // The cached parser state still holds the pending record, so the
+        // appended marker releases it without a full rebuild.
+        let groups = load_groups(&shared, AgentReportKind::Daily).unwrap();
+        assert_eq!(groups["2026-09-01"].input_tokens, 300);
+        assert_eq!(groups["2026-09-01"].total_tokens, 330);
     }
 
     #[test]
