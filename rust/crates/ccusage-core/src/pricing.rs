@@ -56,7 +56,10 @@ fn models_dev_catalog_rules_json() -> &'static str {
 const LITELLM_PRICING_URL: &str =
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const MODELS_DEV_API_URL: &str = "https://models.dev/api.json";
-const PRICING_JSON_CACHE_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+// The runtime refresh is a conditional GET (ETag revalidation in the binary's
+// HTTP client), so a short TTL costs one cheap round-trip per expiry while
+// keeping new-model pricing from lagging upstream by weeks.
+const PRICING_JSON_CACHE_MAX_AGE: Duration = Duration::from_secs(2 * 24 * 60 * 60);
 const LITELLM_PRICING_CACHE_FILE: &str = "litellm-pricing.json";
 const MODELS_DEV_PRICING_CACHE_FILE: &str = "models-dev-api.json";
 const MODELS_DEV_FAILURE_RETRY_AFTER: Duration = Duration::from_secs(60);
