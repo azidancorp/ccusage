@@ -53,7 +53,7 @@ fn main() -> Result<()> {
         None => {
             let args = AgentCommandArgs {
                 shared: cli.shared,
-                kind: AgentReportKind::Daily,
+                kind: AgentReportKind::Monthly,
                 session_id: None,
                 sections: None,
                 by_agent: false,

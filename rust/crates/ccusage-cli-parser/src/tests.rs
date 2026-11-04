@@ -571,7 +571,7 @@ fn parses_unified_project_filter_as_absolute_directory() {
 }
 
 #[test]
-fn parses_root_sections_and_by_agent_flags_without_daily_token() {
+fn parses_root_sections_and_by_agent_flags_without_command_token() {
     let cli = parse(&[
         "ccusage",
         "--json",
@@ -582,7 +582,7 @@ fn parses_root_sections_and_by_agent_flags_without_daily_token() {
     let Some(Command::All(args)) = cli.command else {
         panic!("expected all-agent command");
     };
-    assert_eq!(args.kind, AgentReportKind::Daily);
+    assert_eq!(args.kind, AgentReportKind::Monthly);
     assert_eq!(
         args.sections.as_deref(),
         Some(&[AgentReportKind::Monthly, AgentReportKind::Session][..])
@@ -968,7 +968,7 @@ fn snapshots_root_and_contextual_help_text() {
 fn snapshots_representative_cli_parse_shapes() {
     let cases = vec![
         json!({
-            "case": "default all-agent daily",
+            "case": "default all-agent monthly",
             "cli": cli_snapshot(parse(&["ccusage"])),
         }),
         json!({

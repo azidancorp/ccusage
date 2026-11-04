@@ -35,7 +35,7 @@ bunx -p https://pkg.pr.new/ccusage/ccusage@<pr-number> ccusage --offline
 
 :::
 
-This will show your daily usage report for all detected supported coding CLIs by default.
+This will show your monthly usage report for all detected supported coding CLIs by default.
 
 ::: tip Runtime
 [bunx](https://bun.com/docs/pm/bunx) caches the downloaded package, so repeated runs are faster after the first launch.

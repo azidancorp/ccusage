@@ -108,7 +108,7 @@ impl Cli {
 
         let command = match parser.next() {
             None if root_all_options.is_used() => Some(Command::All(
-                root_all_options.into_agent_args(shared.clone(), AgentReportKind::Daily),
+                root_all_options.into_agent_args(shared.clone(), AgentReportKind::Monthly),
             )),
             None => None,
             Some(command) => Some(parse_command(

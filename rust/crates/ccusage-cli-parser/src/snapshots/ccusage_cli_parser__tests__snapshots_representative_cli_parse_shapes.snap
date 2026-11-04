@@ -4,7 +4,7 @@ expression: cases
 ---
 [
   {
-    "case": "default all-agent daily",
+    "case": "default all-agent monthly",
     "cli": {
       "command": null,
       "shared": {

@@ -25,8 +25,8 @@ pub(crate) fn resolve(cli: &mut Cli) -> Result<(), String> {
 
 fn window_target(cli: &mut Cli) -> Option<(&mut SharedArgs, PeriodUnit, WeekDay)> {
     match cli.command.as_mut() {
-        // A bare `ccusage` is the unified daily report.
-        None => Some((&mut cli.shared, PeriodUnit::Day, UNIFIED_WEEK_START)),
+        // A bare `ccusage` is the unified monthly report.
+        None => Some((&mut cli.shared, PeriodUnit::Month, UNIFIED_WEEK_START)),
         Some(Command::Daily(args)) => Some((&mut args.shared, PeriodUnit::Day, UNIFIED_WEEK_START)),
         Some(Command::Monthly(shared)) => Some((shared, PeriodUnit::Month, UNIFIED_WEEK_START)),
         Some(Command::Weekly(args)) => {
@@ -172,7 +172,7 @@ mod tests {
     }
 
     #[test]
-    fn resolves_the_bare_command_as_a_daily_window() {
+    fn resolves_the_bare_command_as_a_monthly_window() {
         let mut cli = Cli {
             command: None,
             shared: shared_with_last(2),
@@ -183,7 +183,7 @@ mod tests {
         let today = format_date(utc_now(), Some("UTC"));
         assert_eq!(
             cli.shared.since,
-            last_periods_since(PeriodUnit::Day, 2, &today, WeekDay::Monday)
+            last_periods_since(PeriodUnit::Month, 2, &today, WeekDay::Monday)
         );
     }
 }

@@ -10,6 +10,24 @@ const SESSION_FILE: &str = "rollout-2026-09-19T23-22-40-01a0bb8c-c7c0-7630-9d82-
 const OTHER_UUID: &str = "01a0cc9d-d8d1-8741-ae93-971c986041a1";
 
 #[test]
+fn commandless_reports_default_to_monthly() {
+    let fixture = codex_fixture();
+
+    for flags in [vec!["--json"], vec!["--json", "--by-agent"]] {
+        let report: Value = serde_json::from_str(&run_cli(&fixture, &flags)).unwrap();
+        let mut explicit = vec!["monthly"];
+        explicit.extend_from_slice(&flags);
+        let expected: Value = serde_json::from_str(&run_cli(&fixture, &explicit)).unwrap();
+
+        assert_eq!(report, expected);
+        let rows = report["monthly"].as_array().expect("monthly report rows");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["period"], "2026-09");
+        assert_eq!(rows[0]["totalTokens"], 1150);
+    }
+}
+
+#[test]
 fn selects_codex_session_by_supported_id_forms() {
     let fixture = codex_fixture();
 

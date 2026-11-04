@@ -114,7 +114,7 @@ bunx -p https://pkg.pr.new/ccusage/ccusage@<pr-number> ccusage --offline
 
 ```bash
 # Basic usage
-bunx ccusage          # Show all detected sources by day (default)
+bunx ccusage          # Show all detected sources by month (default)
 bunx ccusage daily    # All detected sources by day
 bunx ccusage weekly   # All detected sources by week
 bunx ccusage monthly  # All detected sources by month

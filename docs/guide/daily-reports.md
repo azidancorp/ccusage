@@ -21,7 +21,7 @@ ccusage pi daily
 ccusage qwen daily
 ```
 
-The daily command is the default, so you can omit it when running ccusage.
+Run `ccusage daily` to select the daily report. Bare `ccusage` defaults to the monthly report.
 
 ## Example Output
 
