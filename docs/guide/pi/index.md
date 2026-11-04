@@ -48,6 +48,8 @@ Named stores are loaded in addition to the default `pi` agent when running `ccus
 
 For custom Pi models, add a [`pricingOverrides` entry](/guide/config-files#pricing-overrides) keyed by the model label, such as `[pi] my-custom-model` or `[omp] my-custom-model` for a named store. In the default `auto` mode, an explicit override calculates cost from tokens even when Pi recorded a zero cost. Use `--mode display` to show Pi's recorded cost instead.
 
+Cost calculation and missing-pricing warnings use the same model lookup. The `[pi]` display prefix does not prevent a recorded model ID from resolving to provider-qualified pricing.
+
 ## Report Views
 
 ```bash

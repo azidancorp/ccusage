@@ -251,14 +251,8 @@ impl<'a> PiStoreContext<'a> {
         let source_cost = source_cost_for_mode(input.display_cost, mode, override_model.is_some());
         match self {
             Self::Default => {
-                let model = override_model
-                    .or_else(|| {
-                        input.display_model.filter(|model| {
-                            pricing.is_some_and(|pricing| pricing.find_exact(model).is_some())
-                        })
-                    })
-                    .or(input.raw_model)
-                    .or(input.display_model);
+                let model =
+                    default_store_pricing_model(input.raw_model, input.display_model, pricing);
                 calculate_cost_for_usage_at(
                     model,
                     input.usage,
@@ -293,8 +287,14 @@ impl<'a> PiStoreContext<'a> {
         let source_cost = source_cost_for_mode(display_cost, mode, override_model.is_some());
         match self {
             Self::Default => {
-                let model = override_model.or(display_model);
-                missing_pricing_model_for_usage(model, usage, source_cost, mode, pricing)
+                let model = default_store_pricing_model(raw_model, display_model, pricing);
+                missing_pricing_model_for_usage(model, usage, source_cost, mode, pricing).map(
+                    |missing| {
+                        override_model.or(display_model).map_or(missing, |model| {
+                            crate::model_aliases::resolve_model_name(model).into_owned()
+                        })
+                    },
+                )
             }
             Self::Named { .. } => missing_store_pricing_model(
                 raw_model,
@@ -659,6 +659,22 @@ fn pricing_override_model<'a>(
         .or_else(|| raw_model.filter(|model| pricing.has_user_override(model)))
 }
 
+// Cost calculation and missing-pricing detection must look up the same id.
+// A display prefix such as `[pi]` can prevent a provider-qualified key matching.
+fn default_store_pricing_model<'a>(
+    raw_model: Option<&'a str>,
+    display_model: Option<&'a str>,
+    pricing: Option<&PricingMap>,
+) -> Option<&'a str> {
+    pricing_override_model(raw_model, display_model, pricing)
+        .or_else(|| {
+            display_model
+                .filter(|model| pricing.is_some_and(|pricing| pricing.find_exact(model).is_some()))
+        })
+        .or(raw_model)
+        .or(display_model)
+}
+
 fn source_cost_for_mode(
     display_cost: Option<f64>,
     mode: CostMode,
@@ -894,6 +910,36 @@ mod tests {
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].data.message.usage.output_tokens, 333);
         assert_eq!(entries[0].extra_total_tokens, 0);
+    }
+
+    #[test]
+    fn default_store_prices_original_deepseek_flash_without_a_missing_pricing_warning() {
+        let fixture = fs_fixture!({
+            "sessions/project-a/agent_session-a.jsonl": r#"{"type":"message","timestamp":"2026-09-20T00:00:00.000Z","message":{"role":"assistant","model":"deepseek-ai/DeepSeek-V4.1-Flash","usage":{"input":1000000,"output":1000000}}}"#,
+        });
+        let file = fixture.path("sessions/project-a/agent_session-a.jsonl");
+        let mut pricing = PricingMap::default();
+        pricing.load_json(
+            r#"{
+                "together_ai/deepseek-ai/DeepSeek-V4.1-Flash": {
+                    "input_cost_per_token": 0.0000003,
+                    "output_cost_per_token": 0.0000012
+                },
+                "deepseek-v4.1-flash-1017": {
+                    "input_cost_per_token": 0.000009,
+                    "output_cost_per_token": 0.000009
+                }
+            }"#,
+        );
+
+        let entries = read_session_file(&file, None, CostMode::Calculate, Some(&pricing)).unwrap();
+
+        assert_eq!(entries[0].cost, 1.5);
+        assert_eq!(entries[0].missing_pricing_model, None);
+        assert_eq!(
+            entries[0].model.as_deref(),
+            Some("[pi] deepseek-ai/DeepSeek-V4.1-Flash")
+        );
     }
 
     #[test]
