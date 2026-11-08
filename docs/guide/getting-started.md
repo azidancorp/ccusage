@@ -37,6 +37,8 @@ bunx -p https://pkg.pr.new/ccusage/ccusage@<pr-number> ccusage --offline
 
 This will show your monthly usage report for all detected supported coding CLIs by default.
 
+To show only the current project, run `ccusage .` or `ccusage --project .`. These filter the default monthly report to the current directory and its subdirectories. See [Project Directory](/guide/cli-options#project-directory) for other directories and explicit report selection.
+
 ::: tip Runtime
 [bunx](https://bun.com/docs/pm/bunx) caches the downloaded package, so repeated runs are faster after the first launch.
 :::

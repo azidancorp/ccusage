@@ -3,7 +3,8 @@ source: crates/ccusage-cli-parser/src/tests.rs
 expression: help_text()
 ---
 USAGE:
-  ccusage [daily] <OPTIONS>
+  ccusage [monthly] <OPTIONS>
+  ccusage <directory> <OPTIONS>
   ccusage <COMMANDS>
 
 COMMANDS:

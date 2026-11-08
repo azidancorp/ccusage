@@ -16,7 +16,11 @@
 		"pi_period_options": ["agent_options", "pi_options", "last_options"]
 	},
 	"root": {
-		"usage": ["ccusage [daily] <OPTIONS>", "ccusage <COMMANDS>"],
+		"usage": [
+			"ccusage [monthly] <OPTIONS>",
+			"ccusage <directory> <OPTIONS>",
+			"ccusage <COMMANDS>"
+		],
 		"commands": [
 			{
 				"name": "daily",

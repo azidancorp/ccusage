@@ -7,15 +7,23 @@ ccusage aggregates every detected supported data source by default. You do not n
 ## Basic Usage
 
 ```bash
-# Daily usage across every detected source
+# Monthly usage across every detected source (default)
 ccusage
+
+# Daily usage across every detected source
 ccusage daily
 
 # Other unified views
 ccusage weekly
 ccusage monthly
 ccusage session
+
+# Default monthly report for just the current project
+ccusage .
+ccusage --project .
 ```
+
+Directory shortcuts include usage recorded in the selected directory or its subdirectories. See [Project Directory](/guide/cli-options#project-directory) for path handling and explicit report selection.
 
 The `--all` flag is accepted for compatibility, but it is optional because unified views are already the default.
 

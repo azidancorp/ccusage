@@ -547,6 +547,181 @@ fn parses_unified_sections_and_by_agent_flags() {
 }
 
 #[test]
+fn parses_root_project_filter_without_command() {
+    let expected = std::fs::canonicalize(".").unwrap();
+    for flags in [vec!["--project", "."], vec!["-p", "."], vec!["--project=."]] {
+        let mut argv = vec!["ccusage"];
+        argv.extend(flags);
+        let Some(Command::All(args)) = parse(&argv).command else {
+            panic!("expected default all-agent monthly command");
+        };
+        assert_eq!(args.kind, AgentReportKind::Monthly);
+        assert_eq!(args.shared.project.as_deref(), expected.to_str());
+    }
+}
+
+#[test]
+fn parses_project_directory_shorthand() {
+    let fixture = fs_fixture!({ "project with spaces/.keep": "" });
+    let absolute = fixture.path("project with spaces");
+    for path in [".", "./", "..", absolute.to_str().unwrap()] {
+        let expected = std::fs::canonicalize(path).unwrap();
+        let Some(Command::All(args)) = parse(&["ccusage", path]).command else {
+            panic!("expected default all-agent monthly command");
+        };
+        assert_eq!(args.kind, AgentReportKind::Monthly);
+        assert_eq!(args.shared.project.as_deref(), expected.to_str());
+    }
+}
+
+#[test]
+fn project_directory_shorthand_preserves_commandless_config() {
+    let fixture = fs_fixture!({
+        "ccusage.json": r#"{
+            "defaults": { "timezone": "UTC" },
+            "commands": {
+                "daily": { "json": true, "since": "2026-09-01" },
+                ".": { "json": false, "since": "2026-10-01" }
+            }
+        }"#,
+    });
+    let config_path = fixture.path("ccusage.json");
+    for flags in [vec!["."], vec!["--project", "."]] {
+        let mut argv = vec!["ccusage"];
+        argv.extend(flags);
+        argv.extend(["--config", config_path.to_str().unwrap()]);
+        let config = ccusage_config::ConfigContext::from_args(
+            &argv[1..]
+                .iter()
+                .map(|arg| arg.to_string())
+                .collect::<Vec<_>>(),
+        );
+        let Some(Command::All(args)) = parse_with_config(&argv, &config).command else {
+            panic!("expected all-agent command");
+        };
+        assert!(args.shared.json);
+        assert_eq!(args.shared.since.as_deref(), Some("20260901"));
+        assert_eq!(args.shared.timezone.as_deref(), Some("UTC"));
+    }
+}
+
+#[test]
+fn project_directory_shorthand_accepts_options_on_either_side() {
+    for argv in [
+        vec!["ccusage", "--json", ".", "--last", "1", "--by-agent"],
+        vec!["ccusage", ".", "--json", "--last=1", "--by-agent"],
+    ] {
+        let Some(Command::All(args)) = parse(&argv).command else {
+            panic!("expected all-agent command");
+        };
+        assert!(args.shared.json);
+        assert_eq!(args.shared.last, Some(1));
+        assert!(args.by_agent);
+        assert!(args.shared.project.is_some());
+    }
+}
+
+#[test]
+fn root_project_filter_preserves_explicit_report_selection() {
+    for (command, kind) in [
+        ("daily", AgentReportKind::Daily),
+        ("weekly", AgentReportKind::Weekly),
+        ("monthly", AgentReportKind::Monthly),
+        ("session", AgentReportKind::Session),
+    ] {
+        let Some(Command::All(args)) =
+            parse(&["ccusage", "--project", ".", command, "--json"]).command
+        else {
+            panic!("expected all-agent command");
+        };
+        assert_eq!(args.kind, kind);
+        assert!(args.shared.project.is_some());
+        assert!(args.shared.json);
+    }
+}
+
+#[test]
+fn root_project_filter_rejects_commands_that_do_not_support_it() {
+    for command in ["codex", "claude", "pi", "blocks", "statusline"] {
+        assert_eq!(
+            parse_error(&["ccusage", "--project", ".", command]),
+            "Unknown option '--project'"
+        );
+    }
+}
+
+#[test]
+fn project_directory_shorthand_rejects_multiple_project_arguments() {
+    for argv in [
+        vec!["ccusage", ".", "."],
+        vec!["ccusage", ".", "--project", "."],
+        vec!["ccusage", "--project", ".", "."],
+        vec!["ccusage", ".", "-p", "."],
+    ] {
+        assert_eq!(parse_error(&argv), "Specify a project directory only once.");
+    }
+}
+
+#[test]
+fn project_directory_shorthand_rejects_mixed_commands() {
+    for command in ["daily", "codex", "blocks"] {
+        assert_eq!(
+            parse_error(&["ccusage", ".", command]),
+            "A project directory argument cannot be combined with a command. Use ccusage <report> --project <directory>."
+        );
+    }
+    assert_eq!(
+        parse_error(&["ccusage", "monthly", "."]),
+        "Expected option, got '.'"
+    );
+}
+
+#[test]
+fn project_directory_shorthand_rejects_missing_directories_files_and_typos() {
+    let fixture = fs_fixture!({ "file.txt": "" });
+    let missing = fixture.path("missing");
+    let file = fixture.path("file.txt");
+    for path in [
+        missing.to_str().unwrap(),
+        file.to_str().unwrap(),
+        "montly",
+        "",
+    ] {
+        assert_eq!(
+            parse_error(&["ccusage", path]),
+            format!("Unknown command '{path}'")
+        );
+    }
+}
+
+#[test]
+fn root_project_filter_requires_a_value() {
+    for argv in [
+        vec!["ccusage", "--project"],
+        vec!["ccusage", "--project="],
+        vec!["ccusage", "-p", "--json"],
+    ] {
+        assert_eq!(parse_error(&argv), "Missing value for --project");
+    }
+}
+
+#[test]
+fn project_directory_shorthand_preserves_report_validation() {
+    assert_eq!(
+        parse_error(&["ccusage", ".", "--last", "1", "--sections", "daily"]),
+        "The --last option cannot be used with --sections."
+    );
+    assert_eq!(
+        parse_error(&["ccusage", ".", "--since", "20261106", "--until", "20261101"]),
+        "The --since date '20261106' is later than the --until date '20261101'."
+    );
+    assert_eq!(
+        parse_error(&["ccusage", ".", "--unknown"]),
+        "Unknown option '--unknown'"
+    );
+}
+
+#[test]
 fn parses_unified_project_filter_as_absolute_directory() {
     let dir = std::env::temp_dir();
     let expected = std::fs::canonicalize(&dir).unwrap();

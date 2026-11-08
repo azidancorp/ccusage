@@ -84,6 +84,8 @@ ccusage reads local usage data from coding agent CLIs and turns it into daily, w
 
 Use `ccusage daily`, `ccusage weekly`, `ccusage monthly`, or `ccusage session` to include every detected source in one report.
 
+For just the current project, use `ccusage .` or `ccusage --project .`. Both filter the default monthly report to usage recorded in the current directory or its subdirectories. You can also pass another existing directory, such as `ccusage ./my-project`, or an absolute path. Command names take priority over directory names; use `./daily` for a directory named `daily`. To choose a report explicitly, use `ccusage daily --project .`.
+
 Antigravity support on this branch is heuristic: it estimates tokens from local conversation database text and Gemini 3.5 Flash pricing because Antigravity does not expose official per-turn token counts locally.
 
 ## Installation

@@ -93,14 +93,39 @@ impl Cli {
         let mut shared = SharedArgs::with_defaults();
         config.apply_shared(&mut shared);
         let mut root_all_options = RootAllOptions::default();
+        let mut positional_project = false;
         while let Some(arg) = parser.peek() {
             if is_command(arg) {
+                if positional_project {
+                    return Err("A project directory argument cannot be combined with a command. Use ccusage <report> --project <directory>.".to_string());
+                }
                 break;
             }
             if !arg.starts_with('-') {
-                return Err(format!("Unknown command '{arg}'"));
+                if !std::path::Path::new(arg).is_dir()
+                    || arg
+                        .split_once(':')
+                        .is_some_and(|(agent, _)| is_agent_command(agent))
+                {
+                    return Err(format!("Unknown command '{arg}'"));
+                }
+                if shared.project.is_some() {
+                    return Err("Specify a project directory only once.".to_string());
+                }
+                shared.project = Some(resolve_project_directory(arg)?);
+                positional_project = true;
+                root_all_options.mark_used("--project");
+                parser.next();
+                continue;
             }
             if parse_root_all_arg(&mut parser, &mut root_all_options)? {
+                continue;
+            }
+            if positional_project && matches!(parser.peek_name(), Some("-p" | "--project")) {
+                return Err("Specify a project directory only once.".to_string());
+            }
+            if parse_project_arg(&mut parser, &mut shared)? {
+                root_all_options.mark_used("--project");
                 continue;
             }
             parse_shared_arg(&mut parser, &mut shared)?;
@@ -414,18 +439,22 @@ fn parse_project_arg(parser: &mut ArgParser, shared: &mut SharedArgs) -> Result<
     }
     parser.next_flag()?;
     let raw = parser.value_for("--project")?;
-    let path = std::path::Path::new(&raw);
+    shared.project = Some(resolve_project_directory(&raw)?);
+    Ok(true)
+}
+
+fn resolve_project_directory(raw: &str) -> Result<String, String> {
+    let path = std::path::Path::new(raw);
     let resolved = std::fs::canonicalize(path)
         .or_else(|_| std::path::absolute(path))
         .map_err(|error| format!("Invalid --project directory '{raw}': {error}"))?;
     let resolved = resolved.to_string_lossy();
     let trimmed = resolved.trim_end_matches(['/', '\\']);
-    shared.project = Some(if trimmed.is_empty() {
+    Ok(if trimmed.is_empty() {
         resolved.to_string()
     } else {
         trimmed.to_string()
-    });
-    Ok(true)
+    })
 }
 
 fn parse_all_command(

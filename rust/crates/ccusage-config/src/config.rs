@@ -300,7 +300,17 @@ fn scan_config_path(args: &[String]) -> Option<PathBuf> {
 
 fn detect_config_command(args: &[String]) -> ConfigCommand {
     let tokens = command_tokens(args);
-    let Some(first) = tokens.first() else {
+    // A directory shorthand has the same command defaults as an invocation
+    // without a command. Keep command names and legacy agent aliases reserved.
+    let first = tokens.first().filter(|first| {
+        is_report_command(first)
+            || is_agent_command(first)
+            || first
+                .split_once(':')
+                .is_some_and(|(agent, _)| is_agent_command(agent))
+            || !Path::new(first).is_dir()
+    });
+    let Some(first) = first else {
         return ConfigCommand {
             raw: "daily".to_string(),
             agent: None,

@@ -170,21 +170,46 @@ ccusage daily --by-agent --json
 
 `--sections` accepts a comma-separated list of `daily`, `weekly`, `monthly`, and `session`. The invoked report section is always included. For table output, each requested section is printed as a separate table. `--by-agent` is JSON-only; session rows are already per-agent.
 
+### Project Directory
+
+Filter unified reports to usage recorded in a directory or its subdirectories:
+
+```bash
+# Default monthly report for the current project
+ccusage .
+ccusage --project .
+ccusage -p .
+
+# Another existing directory (quote paths containing spaces)
+ccusage ./my-project
+ccusage /path/to/my-project --json
+
+# Choose a report explicitly
+ccusage daily --project .
+ccusage --project . session --json
+```
+
+The directory shorthand accepts one existing directory plus options. Command names keep their meaning: `ccusage daily` runs a daily report, while `ccusage ./daily` filters the default monthly report to a directory named `daily`. To combine a project filter with an explicit report, use `--project`; do not combine the directory shorthand with a command or a second project argument.
+
+Both shortcuts use the same configuration as a commandless invocation, loaded from the current working directory or `--config`. Selecting another directory does not change where configuration is loaded. Records without a recorded working directory are excluded where the source uses that field for project filtering. Claude Code uses its encoded project directory names instead.
+
+On Claude Code's own commands, `--project` retains its existing project-name filter; the directory shortcuts apply to unified reports.
+
 ### Daily Command
 
 Additional options for daily reports:
 
 ```bash
 # Group by project
-ccusage daily --instances
-ccusage daily -i
+ccusage claude daily --instances
+ccusage claude daily -i
 
 # Filter to specific project
-ccusage daily --project myproject
-ccusage daily -p myproject
+ccusage claude daily --project myproject
+ccusage claude daily -p myproject
 
 # Combine project filtering
-ccusage daily --instances --project myproject
+ccusage claude daily --instances --project myproject
 ```
 
 ### Weekly Command
@@ -207,7 +232,7 @@ ccusage claude session --id abc123-session
 ccusage codex session --id 01a0bb8c-c7c0-7630-9d82-860b875930f0
 
 # Filter by project
-ccusage session --project myproject
+ccusage session --project ./myproject
 ```
 
 ### Blocks Command
