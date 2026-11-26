@@ -135,7 +135,7 @@ impl ConfigContext {
         self.command.agent.is_none()
             && matches!(
                 self.command.report.as_str(),
-                "daily" | "weekly" | "monthly" | "session"
+                "daily" | "weekly" | "monthly" | "session" | "projects"
             )
     }
 }
@@ -409,7 +409,7 @@ fn is_agent_command(command: &str) -> bool {
 fn is_report_command(command: &str) -> bool {
     matches!(
         command,
-        "daily" | "monthly" | "weekly" | "session" | "blocks" | "statusline"
+        "daily" | "monthly" | "weekly" | "session" | "projects" | "blocks" | "statusline"
     )
 }
 

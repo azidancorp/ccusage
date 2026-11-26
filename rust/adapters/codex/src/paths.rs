@@ -138,19 +138,22 @@ pub(super) fn filter_codex_usage_files(
 }
 
 /// Reads the working directory from the `session_meta` record that opens every
-/// Codex session file, for the unified `--project` filter.
-fn session_cwd(file: &Path) -> Option<String> {
-    use std::io::BufRead;
+/// Codex session file, for project filtering and project grouping.
+pub(super) fn session_cwd(file: &Path) -> Option<String> {
+    let record = session_metadata(file)?;
+    Some(record.get("payload")?.get("cwd")?.as_str()?.to_string())
+}
 
+pub(super) fn session_metadata(file: &Path) -> Option<serde_json::Value> {
+    use std::io::BufRead;
     let mut first_line = String::new();
-    std::io::BufReader::new(fs::File::open(file).ok()?)
+    super::reader::open_rollout_reader(file)
+        .ok()?
+        .0
         .read_line(&mut first_line)
         .ok()?;
     let record: serde_json::Value = serde_json::from_str(&first_line).ok()?;
-    if record.get("type")?.as_str()? != "session_meta" {
-        return None;
-    }
-    Some(record.get("payload")?.get("cwd")?.as_str()?.to_string())
+    (record.get("type")?.as_str()? == "session_meta").then_some(record)
 }
 
 #[derive(Clone, Copy)]

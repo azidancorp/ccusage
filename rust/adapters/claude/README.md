@@ -28,6 +28,7 @@ chunking, and ordered parallel reads.
 - `paths::extract_session_parts`
 - `paths::usage_files`
 - `load_entries`
+- `load_project_entries`
 - `load_daily_summaries`
 - `usage_limit_reset_time_from_line`
 

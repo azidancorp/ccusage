@@ -9,6 +9,8 @@ into one table or JSON document.
   merge into shared rows.
 - `report.rs` — the unified row and total shapes.
 - `types.rs` — the accumulators the merge needs.
+- `projects.rs` — project identity, cross-agent project grouping, and source loading for `ccusage projects`.
+- `projects/visibility.rs` — table significance, recent activity, pinned rows, and the Other aggregate. JSON retains every project.
 
 This is the only crate that depends on all 17 adapters, which keeps the adapters
 themselves independent of each other.
@@ -16,6 +18,7 @@ themselves independent of each other.
 ## Public surface
 
 - `run`
+- `run_projects`
 
 ## Depends on
 

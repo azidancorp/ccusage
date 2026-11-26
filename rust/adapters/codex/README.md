@@ -9,6 +9,7 @@ sessions, into the usage entries the reports render.
 - `loader.rs` — reading the source, caching, cross-file dedupe, and date filtering.
 - `parser.rs` — raw record parsing, token mapping, and model naming.
 - `paths.rs` — environment variables, default directories, and file discovery.
+- `projects.rs` — project grouping after replay filtering and deduplication, using session metadata from plain or compressed rollouts.
 - `reader.rs` — opening plain and Zstandard-compressed rollouts as one line stream.
 - `report.rs` — the JSON and table shapes where they differ from the shared ones.
 - `speed.rs` — resolving the service tier that priced each request.
@@ -37,6 +38,8 @@ without unpacking them to disk.
 - `aggregate::load_groups`
 - `loader::load_codex_events_with_detection`
 - `loader::load_codex_events_from_directory`
+- `projects::RESTORED_PROJECT_LABEL`
+- `projects::load_project_groups`
 - `report::calculate_codex_model_cost`
 - `report::calculate_group_cost`
 - `report::codex_model_missing_pricing`

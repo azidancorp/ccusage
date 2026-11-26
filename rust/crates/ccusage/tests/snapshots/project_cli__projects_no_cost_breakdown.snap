@@ -1,0 +1,15 @@
+---
+source: crates/ccusage/tests/project_cli.rs
+expression: "text_output(&fixture, fixture.root(),\n&[\"projects\", \"--compact\", \"--no-cost\", \"--breakdown\"])"
+---
+┌──────────┬───────────────┬───────────┐
+│ Project  │ Models        │    Tokens │
+├──────────┼───────────────┼───────────┤
+│ /work/b  │ - sonnet-4    │        10 │
+│          │   └─ sonnet-4 │        10 │
+├──────────┼───────────────┼───────────┤
+│ /work/a  │ - sonnet-4    │        19 │
+│          │   └─ sonnet-4 │        19 │
+├──────────┼───────────────┼───────────┤
+│ Total    │ - sonnet-4    │        29 │
+└──────────┴───────────────┴───────────┘

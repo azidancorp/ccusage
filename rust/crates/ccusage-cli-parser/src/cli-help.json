@@ -155,6 +155,105 @@
 			"description": "Show only the most recent N periods of the report (1 is today, this week, or this month)"
 		}
 	],
+	"projects_options": [
+		{
+			"flags": "--by-directory",
+			"description": "Group by recorded working directory without resolving Git roots",
+			"default": "false"
+		},
+		{
+			"flags": "-j, --json",
+			"description": "Output in JSON format",
+			"default": "false"
+		},
+		{
+			"flags": "-s, --since <since>",
+			"description": "Filter from date (YYYY-MM-DD or YYYYMMDD)"
+		},
+		{
+			"flags": "-u, --until <until>",
+			"description": "Filter until date (inclusive)"
+		},
+		{
+			"flags": "-z, --timezone <timezone>",
+			"description": "Timezone for date grouping (IANA)"
+		},
+		{
+			"flags": "-o, --order [order]",
+			"description": "Sort projects by total cost",
+			"default": "desc",
+			"choices": [
+				"asc",
+				"desc"
+			]
+		},
+		{
+			"flags": "--all",
+			"description": "Show every project row without significance filtering",
+			"default": "false"
+		},
+		{
+			"flags": "--by-agent",
+			"description": "Include per-agent JSON breakdowns in project rows",
+			"default": "false"
+		},
+		{
+			"flags": "-p, --project <project>",
+			"description": "Only count usage whose recorded working directory is this directory or below it"
+		},
+		{
+			"flags": "-O, --offline",
+			"description": "Use cached pricing data where supported",
+			"default": "false"
+		},
+		{
+			"flags": "--no-offline",
+			"description": "Negatable of -O, --offline"
+		},
+		{
+			"flags": "--compact",
+			"description": "Force compact table layout for narrow terminals",
+			"default": "false"
+		},
+		{
+			"flags": "--no-cost",
+			"description": "Hide cost information in table and JSON output",
+			"default": "false"
+		},
+		{
+			"flags": "--color",
+			"description": "Enable colored output. FORCE_COLOR=1 has the same effect.",
+			"default": "auto"
+		},
+		{
+			"flags": "--no-color",
+			"description": "Disable colored output. NO_COLOR=1 has the same effect.",
+			"default": "auto"
+		},
+		{
+			"flags": "--config <config>",
+			"description": "Path to configuration file",
+			"default": "auto-discovery"
+		},
+		{
+			"flags": "-b, --breakdown",
+			"description": "Show per-model cost breakdown",
+			"default": "false"
+		},
+		{
+			"flags": "--with-models",
+			"description": "Show the Models column in all-agent reports (also implied by --breakdown)",
+			"default": "false"
+		},
+		{
+			"flags": "-h, --help",
+			"description": "Display this help message"
+		},
+		{
+			"flags": "-v, --version",
+			"description": "Display this version"
+		}
+	],
 	"blocks_options": [
 		{
 			"flags": "-a, --active",

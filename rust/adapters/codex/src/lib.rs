@@ -5,6 +5,7 @@ mod aggregate;
 mod loader;
 mod parser;
 mod paths;
+mod projects;
 mod reader;
 mod replay;
 mod report;
@@ -22,6 +23,7 @@ pub use aggregate::{aggregate_events, filter_events_by_date, load_groups};
 #[doc(hidden)]
 pub use loader::load_codex_events_from_directory;
 pub use loader::load_codex_events_with_detection;
+pub use projects::{RESTORED_PROJECT_LABEL, load_project_groups};
 pub use report::{
     calculate_codex_model_cost, calculate_group_cost, codex_model_missing_pricing,
     non_cached_input_tokens,

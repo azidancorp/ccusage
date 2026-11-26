@@ -23,6 +23,10 @@
 		],
 		"commands": [
 			{
+				"name": "projects",
+				"description": "Show all recorded usage grouped by project across agents"
+			},
+			{
 				"name": "daily",
 				"description": "Show all detected coding (agent) CLI usage grouped by date"
 			},
@@ -121,6 +125,12 @@
 		]
 	},
 	"pages": [
+		{
+			"path": ["projects"],
+			"description": "Show all recorded usage grouped by project across agents",
+			"usage": "ccusage projects <OPTIONS>",
+			"options": "projects_options"
+		},
 		{
 			"path": ["daily"],
 			"description": "Show all detected coding (agent) CLI usage grouped by date",

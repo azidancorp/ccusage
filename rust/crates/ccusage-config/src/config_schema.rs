@@ -61,6 +61,7 @@ pub struct CcusageConfig {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RootCommandsConfig {
+    pub projects: Option<SharedOptions>,
     pub daily: Option<DailyOptions>,
     pub weekly: Option<WeeklyOptions>,
     pub monthly: Option<SharedOptions>,

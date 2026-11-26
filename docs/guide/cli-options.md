@@ -172,6 +172,8 @@ ccusage daily --by-agent --json
 
 ### Project Directory
 
+To report project totals across all recorded history, use `ccusage projects`. The table combines insignificant rows into Other; add `--all` to expand them. JSON always includes every project. Existing subdirectories are grouped under their Git checkout roots; add `--by-directory` to keep each recorded directory separate. Add `--since` / `--until` for a date range or `--order asc` for lowest cost first. See [Project Usage](/guide/project-reports).
+
 Filter unified reports to usage recorded in a directory or its subdirectories:
 
 ```bash

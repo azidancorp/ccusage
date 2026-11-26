@@ -1,0 +1,116 @@
+---
+source: crates/ccusage/tests/project_cli.rs
+expression: "report(&fixture, fixture.root(), &[\"projects\", \"--json\", \"--by-agent\"])"
+---
+{
+  "projects": [
+    {
+      "agentBreakdowns": [
+        {
+          "agent": "claude",
+          "cacheCreationTokens": 4,
+          "cacheReadTokens": 3,
+          "inputTokens": 1,
+          "modelBreakdowns": [
+            {
+              "cacheCreationTokens": 4,
+              "cacheReadTokens": 3,
+              "cost": 2.5,
+              "inputTokens": 1,
+              "modelName": "claude-sonnet-4-20250514",
+              "outputTokens": 2
+            }
+          ],
+          "modelsUsed": [
+            "claude-sonnet-4-20250514"
+          ],
+          "outputTokens": 2,
+          "totalCost": 2.5,
+          "totalTokens": 10
+        }
+      ],
+      "agents": [
+        "claude"
+      ],
+      "cacheCreationTokens": 4,
+      "cacheReadTokens": 3,
+      "inputTokens": 1,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 4,
+          "cacheReadTokens": 3,
+          "cost": 2.5,
+          "inputTokens": 1,
+          "modelName": "claude-sonnet-4-20250514",
+          "outputTokens": 2
+        }
+      ],
+      "modelsUsed": [
+        "claude-sonnet-4-20250514"
+      ],
+      "outputTokens": 2,
+      "project": "/work/b",
+      "projectPath": "/work/b",
+      "totalCost": 2.5,
+      "totalTokens": 10
+    },
+    {
+      "agentBreakdowns": [
+        {
+          "agent": "claude",
+          "cacheCreationTokens": 4,
+          "cacheReadTokens": 3,
+          "inputTokens": 10,
+          "modelBreakdowns": [
+            {
+              "cacheCreationTokens": 4,
+              "cacheReadTokens": 3,
+              "cost": 1.25,
+              "inputTokens": 10,
+              "modelName": "claude-sonnet-4-20250514",
+              "outputTokens": 2
+            }
+          ],
+          "modelsUsed": [
+            "claude-sonnet-4-20250514"
+          ],
+          "outputTokens": 2,
+          "totalCost": 1.25,
+          "totalTokens": 19
+        }
+      ],
+      "agents": [
+        "claude"
+      ],
+      "cacheCreationTokens": 4,
+      "cacheReadTokens": 3,
+      "inputTokens": 10,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 4,
+          "cacheReadTokens": 3,
+          "cost": 1.25,
+          "inputTokens": 10,
+          "modelName": "claude-sonnet-4-20250514",
+          "outputTokens": 2
+        }
+      ],
+      "modelsUsed": [
+        "claude-sonnet-4-20250514"
+      ],
+      "outputTokens": 2,
+      "project": "/work/a",
+      "projectPath": "/work/a",
+      "totalCost": 1.25,
+      "totalTokens": 19
+    }
+  ],
+  "totals": {
+    "cacheCreationTokens": 8,
+    "cacheReadTokens": 6,
+    "inputTokens": 11,
+    "outputTokens": 4,
+    "totalCost": 3.75,
+    "totalTokens": 29
+  }
+}

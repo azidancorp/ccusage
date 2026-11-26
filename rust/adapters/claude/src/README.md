@@ -51,6 +51,8 @@ The term `session` has two meanings in this codebase:
 
 Malformed JSONL lines are skipped during parsing.
 
+The project entry loader preserves the recorded `cwd`, including on advisor entries, so the unified `ccusage projects` report can combine Claude usage with other agents by absolute working directory. If it is absent, the report retains the encoded Claude project identifier instead of guessing its original path. Existing reports use their original parsing path without the extra metadata parsing.
+
 Advisor entries:
 
 - Advisor usage is stored in `message.usage.iterations` records whose type is

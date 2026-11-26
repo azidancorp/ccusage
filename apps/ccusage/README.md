@@ -84,6 +84,8 @@ ccusage reads local usage data from coding agent CLIs and turns it into daily, w
 
 Use `ccusage daily`, `ccusage weekly`, `ccusage monthly`, or `ccusage session` to include every detected source in one report.
 
+Use `ccusage projects` for all recorded history grouped by Git repository root across agents, sorted by total cost. The table shows significant or recently active projects and combines smaller rows into `Other projects (N)`; `--all` expands every row, and JSON always remains complete. Recorded Claude project context can also reconnect deleted subdirectories to a verified checkout; unresolved paths remain separate. `--by-directory` shows the original directory-level detail. Add `--since` and `--until` to limit the date range, or `--json --by-agent` for project totals with per-agent breakdowns. Usage without a known directory stays visible under a source-specific label or `Unknown project`. See [Project Usage](https://ccusage.com/guide/project-reports).
+
 For just the current project, use `ccusage .` or `ccusage --project .`. Both filter the default monthly report to usage recorded in the current directory or its subdirectories. You can also pass another existing directory, such as `ccusage ./my-project`, or an absolute path. Command names take priority over directory names; use `./daily` for a directory named `daily`. To choose a report explicitly, use `ccusage daily --project .`.
 
 Antigravity support on this branch is heuristic: it estimates tokens from local conversation database text and Gemini 3.5 Flash pricing because Antigravity does not expose official per-turn token counts locally.

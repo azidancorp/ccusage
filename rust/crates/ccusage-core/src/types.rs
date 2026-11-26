@@ -130,7 +130,7 @@ pub struct LoadedEntry {
     pub session_id: Arc<str>,
     pub project_path: Arc<str>,
     /// Working directory the source recorded for this entry, when it records one.
-    /// Only the unified `--project` filter reads it.
+    /// Used for unified project filtering and the cross-agent projects report.
     pub cwd: Option<Arc<str>>,
     pub cost: f64,
     pub extra_total_tokens: u64,

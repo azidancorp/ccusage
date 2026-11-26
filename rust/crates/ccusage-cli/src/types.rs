@@ -5,6 +5,7 @@ use std::{
 
 pub enum Command {
     All(AgentCommandArgs),
+    Projects(ProjectsArgs),
     Daily(DailyArgs),
     Monthly(SharedArgs),
     Weekly(WeeklyArgs),
@@ -197,6 +198,14 @@ pub struct StatuslineArgs {
     pub debug: bool,
     pub model_label_aliases: HashMap<String, String>,
     pub pricing_overrides: BTreeMap<String, PricingOverride>,
+}
+
+#[derive(Clone)]
+pub struct ProjectsArgs {
+    pub shared: SharedArgs,
+    pub all: bool,
+    pub by_agent: bool,
+    pub by_directory: bool,
 }
 
 #[derive(Clone)]

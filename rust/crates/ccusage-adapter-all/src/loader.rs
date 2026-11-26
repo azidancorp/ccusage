@@ -81,7 +81,7 @@ pub(super) fn load_sections(
     })
 }
 
-fn load_pricing(shared: &SharedArgs) -> PricingMap {
+pub(super) fn load_pricing(shared: &SharedArgs) -> PricingMap {
     PricingMap::load_with_overrides(
         shared.offline,
         crate::log_level() != Some(0),
@@ -526,12 +526,14 @@ fn leak_agent_name(name: &str) -> &'static str {
     Box::leak(name.to_string().into_boxed_str())
 }
 
-struct ResolvedNamedPiStore {
-    name: String,
-    paths: Vec<PathBuf>,
+pub(super) struct ResolvedNamedPiStore {
+    pub(super) name: String,
+    pub(super) paths: Vec<PathBuf>,
 }
 
-fn resolve_named_pi_store_paths(stores: &[NamedPiStore]) -> Result<Vec<ResolvedNamedPiStore>> {
+pub(super) fn resolve_named_pi_store_paths(
+    stores: &[NamedPiStore],
+) -> Result<Vec<ResolvedNamedPiStore>> {
     let mut owners = BTreeMap::<PathBuf, String>::new();
     for path in pi::default_paths(None)? {
         owners.insert(path_key(&path), "default pi store".to_string());
@@ -1056,7 +1058,7 @@ fn filter_session_summaries(rows: &mut Vec<UsageSummary>, shared: &SharedArgs) {
     }
 }
 
-fn summary_rows(
+pub(super) fn summary_rows(
     agent: &'static str,
     summaries: Vec<UsageSummary>,
     include_project_path: bool,

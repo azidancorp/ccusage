@@ -1,6 +1,9 @@
 mod loader;
+mod projects;
 mod report;
 mod types;
+
+pub use projects::run as run_projects;
 
 use ccusage_adapter_codex::CodexGroup;
 #[cfg(test)]

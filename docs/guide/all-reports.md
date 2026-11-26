@@ -18,12 +18,17 @@ ccusage weekly
 ccusage monthly
 ccusage session
 
+# All recorded history grouped by project
+ccusage projects
+
 # Default monthly report for just the current project
 ccusage .
 ccusage --project .
 ```
 
 Directory shortcuts include usage recorded in the selected directory or its subdirectories. See [Project Directory](/guide/cli-options#project-directory) for path handling and explicit report selection.
+
+For project totals across all recorded history and agents, use [Project Usage](/guide/project-reports). The table combines smaller rows into Other; use `ccusage projects --all` to expand them, or `--json` for complete data. `ccusage projects` combines subdirectories under verified Git checkout roots, retains unresolved paths and unknown projects, and sorts by total cost. Use `--by-directory` for directory-level detail.
 
 The `--all` flag is accepted for compatibility, but it is optional because unified views are already the default.
 

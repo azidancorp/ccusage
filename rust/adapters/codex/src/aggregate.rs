@@ -1182,7 +1182,10 @@ fn hash_text(value: &str) -> u64 {
     hasher.finish()
 }
 
-fn merge_groups(target: &mut BTreeMap<String, CodexGroup>, source: BTreeMap<String, CodexGroup>) {
+pub(super) fn merge_groups(
+    target: &mut BTreeMap<String, CodexGroup>,
+    source: BTreeMap<String, CodexGroup>,
+) {
     for (period, group) in source {
         let target_group = target.entry(period).or_default();
         target_group.input_tokens += group.input_tokens;

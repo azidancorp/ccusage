@@ -30,6 +30,7 @@ fn command_shared(command: &Command) -> &SharedArgs {
     match command {
         Command::Daily(args) => &args.shared,
         Command::Monthly(shared) => shared,
+        Command::Projects(args) => &args.shared,
         Command::Weekly(args) => &args.shared,
         Command::Session(args) => &args.shared,
         Command::Blocks(args) => &args.shared,
@@ -89,6 +90,7 @@ mod tests {
         for args in [
             &["--timezone", "Not/AZone"][..],
             &["daily", "-z", "Not/AZone"],
+            &["projects", "-z", "Not/AZone"],
             &["claude", "daily", "--timezone", "Not/AZone"],
             &["claude", "session", "--timezone", "Not/AZone"],
             &["codex", "monthly", "--timezone", "Not/AZone"],

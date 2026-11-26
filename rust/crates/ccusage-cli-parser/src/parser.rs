@@ -4,9 +4,9 @@ use crate::arg_parser::ArgParser;
 use crate::help::{print_help_and_exit, print_version_and_exit};
 use ccusage_cli::{
     AgentCommandArgs, AgentReportKind, BlocksArgs, CliConfig, CodexSpeed, Command, CostMode,
-    CostSource, DATE_BOUND_FORMATS, DailyArgs, OPENCODE_AGENT_REPORTS, STANDARD_AGENT_REPORTS,
-    SessionArgs, SharedArgs, SortOrder, StatuslineArgs, VisualBurnRate, WeekDay, WeeklyArgs,
-    normalize_date_bound,
+    CostSource, DATE_BOUND_FORMATS, DailyArgs, OPENCODE_AGENT_REPORTS, ProjectsArgs,
+    STANDARD_AGENT_REPORTS, SessionArgs, SharedArgs, SortOrder, StatuslineArgs, VisualBurnRate,
+    WeekDay, WeeklyArgs, normalize_date_bound,
 };
 
 use crate::Cli;
@@ -21,6 +21,7 @@ enum ControlArg {
 struct RootAllOptions {
     sections: Option<Vec<AgentReportKind>>,
     by_agent: bool,
+    all: bool,
     first_flag: Option<&'static str>,
 }
 
@@ -182,7 +183,12 @@ fn parse_command(
     default_session_duration_hours: f64,
     root_all_options: RootAllOptions,
 ) -> Result<Command, String> {
-    if shared.show_models && !matches!(command, "daily" | "monthly" | "weekly" | "session") {
+    if shared.show_models
+        && !matches!(
+            command,
+            "daily" | "monthly" | "weekly" | "session" | "projects"
+        )
+    {
         return Err("--with-models is only supported for all-agent reports".to_string());
     }
 
@@ -193,6 +199,7 @@ fn parse_command(
         ));
     }
     match command {
+        "projects" => parse_projects_command(parser, shared, root_all_options),
         "daily" => parse_all_command(
             parser,
             shared,
@@ -393,7 +400,10 @@ fn parse_command(
 }
 
 fn accepts_root_all_options(command: &str) -> bool {
-    matches!(command, "daily" | "monthly" | "weekly" | "session")
+    matches!(
+        command,
+        "daily" | "monthly" | "weekly" | "session" | "projects"
+    )
 }
 
 fn parse_root_all_arg(
@@ -403,6 +413,7 @@ fn parse_root_all_arg(
     if let Some(flag) =
         parse_unified_report_arg(parser, &mut options.sections, &mut options.by_agent)?
     {
+        options.all |= flag == "--all";
         options.mark_used(flag);
         return Ok(true);
     }
@@ -455,6 +466,44 @@ fn resolve_project_directory(raw: &str) -> Result<String, String> {
     } else {
         trimmed.to_string()
     })
+}
+
+fn parse_projects_command(
+    parser: &mut ArgParser,
+    mut shared: SharedArgs,
+    initial_options: RootAllOptions,
+) -> Result<Command, String> {
+    let mut sections = initial_options.sections;
+    let mut by_agent = initial_options.by_agent;
+    let mut by_directory = false;
+    let mut all = initial_options.all;
+    while parser.peek().is_some() {
+        if matches!(parser.peek(), Some("--by-directory")) {
+            parser.next();
+            by_directory = true;
+            continue;
+        }
+        if matches!(parser.peek(), Some("--all")) {
+            parser.next();
+            all = true;
+            continue;
+        }
+        if parse_unified_report_arg(parser, &mut sections, &mut by_agent)?.is_some()
+            || parse_project_arg(parser, &mut shared)?
+        {
+            continue;
+        }
+        parse_shared_arg(parser, &mut shared)?;
+    }
+    if sections.is_some() {
+        return Err("The --sections option cannot be used with projects.".to_string());
+    }
+    Ok(Command::Projects(ProjectsArgs {
+        shared,
+        all,
+        by_agent,
+        by_directory,
+    }))
 }
 
 fn parse_all_command(
@@ -851,6 +900,7 @@ fn is_command(arg: &str) -> bool {
     matches!(
         arg,
         "daily"
+            | "projects"
             | "monthly"
             | "weekly"
             | "session"
@@ -1138,6 +1188,7 @@ fn report_shared<'a>(
     match command {
         None => (root_shared, true),
         Some(Command::All(args)) => (&args.shared, args.kind != AgentReportKind::Session),
+        Some(Command::Projects(args)) => (&args.shared, false),
         Some(Command::Daily(args)) => (&args.shared, true),
         Some(Command::Monthly(shared)) => (shared, true),
         Some(Command::Weekly(args)) => (&args.shared, true),

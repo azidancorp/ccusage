@@ -149,6 +149,10 @@ fn command_snapshot(command: Option<Command>) -> Value {
     match command {
         None => Value::Null,
         Some(Command::All(args)) => agent_command_snapshot("all", args),
+        Some(Command::Projects(args)) => json!({
+            "type": "projects", "shared": shared_snapshot(&args.shared),
+            "byAgent": args.by_agent, "byDirectory": args.by_directory,
+        }),
         Some(Command::Daily(args)) => json!({
             "type": "daily",
             "shared": shared_snapshot(&args.shared),
@@ -237,6 +241,74 @@ fn parses_root_daily_as_all_agent_report() {
     assert_eq!(args.kind, AgentReportKind::Daily);
     assert!(args.shared.json);
     assert_eq!(args.shared.since.as_deref(), Some("20260102"));
+}
+
+#[test]
+fn projects_all_expands_rows_before_or_after_the_command() {
+    for argv in [
+        vec!["ccusage", "--all", "projects"],
+        vec!["ccusage", "projects", "--all"],
+    ] {
+        let Some(Command::Projects(args)) = parse(&argv).command else {
+            panic!("expected projects")
+        };
+        assert!(args.all);
+    }
+    let Some(Command::Projects(args)) = parse(&["ccusage", "projects"]).command else {
+        panic!("expected projects")
+    };
+    assert!(!args.all);
+}
+
+#[test]
+fn accepts_projects_directory_detail() {
+    let args = ["ccusage", "projects", "--by-directory", "--json"];
+    let result = Cli::parse_from(args.iter().map(OsString::from));
+    assert!(result.is_ok(), "{}", result.err().unwrap());
+    let Some(Command::Projects(args)) = parse(&args).command else {
+        panic!("expected projects command");
+    };
+    assert!(args.by_directory);
+    assert!(parse_error(&["ccusage", "monthly", "--by-directory"]).contains("Unknown option"));
+}
+
+#[test]
+fn accepts_projects_report() {
+    let args = ["ccusage", "projects", "--json", "--since", "2026-01-01"];
+    let result = Cli::parse_from(args.iter().map(OsString::from));
+    assert!(result.is_ok(), "{}", result.err().unwrap());
+}
+
+#[test]
+fn projects_report_validates_options_and_keeps_namespace_rules() {
+    for argv in [
+        vec!["ccusage", "projects", "--last", "1"],
+        vec!["ccusage", "--last", "1", "projects"],
+    ] {
+        assert!(parse_error(&argv).contains("--last option is only available"));
+    }
+    assert_eq!(
+        parse_error(&["ccusage", "projects", "--sections", "daily"]),
+        "The --sections option cannot be used with projects."
+    );
+    for agent in ["codex", "claude", "pi"] {
+        assert!(parse_error(&["ccusage", agent, "projects"]).contains("not available"));
+    }
+    let Some(Command::Projects(args)) = parse(&[
+        "ccusage",
+        "--project",
+        ".",
+        "projects",
+        "--by-agent",
+        "--no-cost",
+    ])
+    .command
+    else {
+        panic!("expected projects report");
+    };
+    assert!(args.by_agent);
+    assert!(args.shared.no_cost);
+    assert!(args.shared.project.is_some());
 }
 
 #[test]
@@ -1121,6 +1193,10 @@ fn grok_help_does_not_advertise_path_option() {
 #[test]
 fn snapshots_root_and_contextual_help_text() {
     insta::assert_snapshot!("root_help", help_text());
+    insta::assert_snapshot!(
+        "projects_help",
+        help_text_for_args(&["ccusage".to_string(), "projects".to_string()])
+    );
     insta::assert_snapshot!(
         "claude_agent_help",
         help_text_for_args(&["ccusage".to_string(), "claude".to_string()])

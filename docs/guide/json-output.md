@@ -1,5 +1,7 @@
 # JSON Output
 
+For all-time totals grouped by project across agents, use `ccusage projects --json`. Existing subdirectories are grouped under their Git checkout roots; add `--by-directory` for the recorded-directory view. The output contains `projects` and `totals`; add `--by-agent` for each project's `agentBreakdowns`. See [Project Usage](/guide/project-reports#output-options) for the row fields and unknown-project handling.
+
 ccusage supports structured JSON output for all report types, making it easy to integrate with other tools, scripts, or applications that need to process usage data programmatically.
 
 ## Enabling JSON Output

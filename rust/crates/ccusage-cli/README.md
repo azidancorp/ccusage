@@ -24,6 +24,7 @@ renderer, and the help JSON live in `ccusage-cli-parser` instead.
 - `types::NoConfig`
 - `types::OPENCODE_AGENT_REPORTS`
 - `types::PricingOverride`
+- `types::ProjectsArgs`
 - `types::STANDARD_AGENT_REPORTS`
 - `types::SessionArgs`
 - `types::SharedArgs`

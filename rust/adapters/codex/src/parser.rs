@@ -864,7 +864,7 @@ fn codex_is_leap_year(year: u16) -> bool {
     year.is_multiple_of(4) && !year.is_multiple_of(100) || year.is_multiple_of(400)
 }
 
-fn codex_session_id(sessions_dir: &Path, path: &Path) -> String {
+pub(super) fn codex_session_id(sessions_dir: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(sessions_dir).unwrap_or(path);
     let mut session_id = uncompressed_rollout_path(relative)
         .with_extension("")

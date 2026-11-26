@@ -18,7 +18,135 @@ use crate::{
     print_box_title, should_use_compact_layout, unpriced_models,
 };
 
-use super::types::AllRow;
+use super::types::{AllAccumulator, AllRow};
+
+pub(super) fn projects_report_json(rows: &[AllRow], include_agents: bool) -> Value {
+    let projects: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let mut value = row_json(row, include_agents);
+            let object = value.as_object_mut().expect("report rows are objects");
+            object.remove("period");
+            object.remove("agent");
+            object.remove("metadata");
+            if let Some(breakdowns) = object.remove("agents") {
+                object.insert("agentBreakdowns".into(), breakdowns);
+            }
+            object.insert("project".into(), json!(row.period));
+            object.insert(
+                "projectPath".into(),
+                if super::projects::is_absolute_project(&row.period) {
+                    json!(row.period)
+                } else {
+                    Value::Null
+                },
+            );
+            object.insert("agents".into(), json!(row.metadata_agents));
+            value
+        })
+        .collect();
+    json!({"projects":projects, "totals":totals_json(rows)})
+}
+
+pub(super) fn print_projects_table(rows: &[AllRow], shared: &SharedArgs) -> Result<()> {
+    print_box_title("Project Usage Report", shared);
+    if rows.is_empty() {
+        eprintln!("No usage data found.");
+        return Ok(());
+    }
+    let width = crate::terminal_width();
+    let compact = should_use_compact_layout(
+        shared,
+        std::io::stdout().is_terminal(),
+        width,
+        crate::USAGE_COMPACT_WIDTH_THRESHOLD,
+    );
+    let show_models = shared.show_models || shared.breakdown;
+    let (mut headers, mut aligns) =
+        all_table_columns(AgentReportKind::Session, false, show_models, shared.no_cost);
+    if compact {
+        headers = vec!["Project", "Agents", "Tokens"];
+        aligns = vec![Align::Left, Align::Left, Align::Right];
+        if show_models {
+            headers.insert(2, "Models");
+            aligns.insert(2, Align::Left);
+        }
+        if !shared.no_cost {
+            headers.push("Cost (USD)");
+            aligns.push(Align::Right);
+        }
+    }
+    headers[0] = "Project";
+    headers.remove(1);
+    aligns.remove(1);
+    let mut table =
+        SimpleTable::new(headers, aligns, crate::terminal_style(shared)).with_terminal_width(width);
+    let mut total = AllAccumulator::default();
+    for row in rows {
+        table.push(project_table_row(row, compact, show_models, shared.no_cost));
+        if shared.breakdown {
+            for breakdown in &row.model_breakdowns {
+                let mut cells = if compact {
+                    vec![
+                        String::new(),
+                        format_breakdown_model_label(&breakdown.model_name),
+                        format_number(breakdown.total_tokens()),
+                    ]
+                } else {
+                    vec![
+                        String::new(),
+                        format_breakdown_model_label(&breakdown.model_name),
+                        format_number(breakdown.input_tokens),
+                        format_number(breakdown.output_tokens),
+                        format_number(breakdown.cache_creation_tokens),
+                        format_number(breakdown.cache_read_tokens),
+                        format_number(breakdown.total_tokens()),
+                    ]
+                };
+                if !shared.no_cost {
+                    cells.push(format_currency(breakdown.cost));
+                }
+                table.push_attached(cells);
+            }
+        }
+        total.add(row.clone());
+    }
+    table.separator();
+    let cells = project_table_row(
+        &total.into_row("Total".into()),
+        compact,
+        show_models,
+        shared.no_cost,
+    );
+    table.push(cells);
+    table.print()?;
+    crate::print_missing_pricing_warnings(&all_rows_as_usage_summaries(rows), shared.offline);
+    Ok(())
+}
+
+fn project_table_row(row: &AllRow, compact: bool, show_models: bool, no_cost: bool) -> Vec<String> {
+    let mut cells = if compact {
+        let mut cells = vec![
+            row.period.clone(),
+            String::new(),
+            format_number(row.total_tokens),
+        ];
+        if show_models {
+            cells.insert(2, String::new());
+        }
+        if !no_cost {
+            cells.push(format_currency(row.total_cost));
+        }
+        cells
+    } else {
+        all_table_row(row, false, false, show_models, no_cost)
+    };
+    if show_models {
+        cells[2] = format_models_multiline(&row.models_used);
+    }
+    cells.remove(1);
+    cells
+}
 
 #[cfg(test)]
 pub(super) fn report_json(rows: &[AllRow], kind: AgentReportKind) -> Value {
@@ -264,7 +392,13 @@ pub(super) fn print_table(
                 }
             }
         } else if shared.breakdown && !row.model_breakdowns.is_empty() {
-            push_model_breakdown_rows(&mut table, &row.model_breakdowns, compact, show_models, shared);
+            push_model_breakdown_rows(
+                &mut table,
+                &row.model_breakdowns,
+                compact,
+                show_models,
+                shared,
+            );
         }
     }
     table.separator();

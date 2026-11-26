@@ -49,7 +49,7 @@ type DedupeIndexVec = SmallVec<[DedupeIndex; 1]>;
 /// billing blocks anchored on earlier entries or whole-session totals.
 pub fn load_entries(shared: &SharedArgs, project_filter: Option<&str>) -> Result<Vec<LoadedEntry>> {
     progress::track_usage_load(progress::UsageLoadAgent("Claude"), shared.json, || {
-        load_entries_inner(shared, project_filter, false)
+        load_entries_inner(shared, project_filter, false, false)
     })
 }
 
@@ -68,7 +68,15 @@ pub fn load_entries_since(
     project_filter: Option<&str>,
 ) -> Result<Vec<LoadedEntry>> {
     progress::track_usage_load(progress::UsageLoadAgent("Claude"), shared.json, || {
-        load_entries_inner(shared, project_filter, true)
+        load_entries_inner(shared, project_filter, true, false)
+    })
+}
+
+/// Loads usage with recorded working directories for cross-agent project grouping.
+/// Other reports keep their existing parser path without extra metadata parsing.
+pub fn load_project_entries(shared: &SharedArgs) -> Result<Vec<LoadedEntry>> {
+    progress::track_usage_load(progress::UsageLoadAgent("Claude"), shared.json, || {
+        load_entries_inner(shared, None, true, true)
     })
 }
 
@@ -107,6 +115,7 @@ fn load_entries_inner(
     shared: &SharedArgs,
     project_filter: Option<&str>,
     skip_files_before_since: bool,
+    include_cwd: bool,
 ) -> Result<Vec<LoadedEntry>> {
     let paths = claude_paths()?;
     debug_log(
@@ -152,7 +161,11 @@ fn load_entries_inner(
     let tz = parse_tz(shared.timezone.as_deref());
     let mode = shared.mode;
     let loaded_files = read_files_parallel(&files, shared.single_thread, |file| {
-        read_usage_file(file, tz.as_ref(), mode, pricing.as_ref())
+        if include_cwd {
+            read_usage_file_with_options(file, tz.as_ref(), mode, pricing.as_ref(), true)
+        } else {
+            read_usage_file(file, tz.as_ref(), mode, pricing.as_ref())
+        }
     });
     let loaded_entry_count = loaded_files
         .iter()
@@ -493,6 +506,16 @@ fn read_usage_file(
     mode: CostMode,
     pricing: Option<&PricingMap>,
 ) -> LoadedFile {
+    read_usage_file_with_options(path, tz, mode, pricing, false)
+}
+
+fn read_usage_file_with_options(
+    path: &Path,
+    tz: Option<&JiffTimeZone>,
+    mode: CostMode,
+    pricing: Option<&PricingMap>,
+    include_cwd: bool,
+) -> LoadedFile {
     let project: Arc<str> = Arc::from(extract_project(path));
     let (session_id, project_path) = extract_session_parts(path);
     let session_id: Arc<str> = Arc::from(session_id);
@@ -540,8 +563,20 @@ fn read_usage_file(
                 Some(model.clone())
             }
         });
+        #[derive(Deserialize)]
+        struct RecordedDirectory {
+            cwd: Option<String>,
+        }
+        let cwd: Option<Arc<str>> = if include_cwd {
+            serde_json::from_slice::<RecordedDirectory>(line)
+                .ok()
+                .and_then(|record| record.cwd)
+                .map(Arc::from)
+        } else {
+            None
+        };
         let entry = LoadedEntry {
-            cwd: None,
+            cwd,
             data,
             timestamp,
             date,
@@ -574,7 +609,7 @@ fn read_usage_file(
                 pricing,
             );
             advisor_entries.push(LoadedEntry {
-                cwd: None,
+                cwd: entry.cwd.clone(),
                 data: advisor_data,
                 timestamp,
                 date: entry.date.clone(),
