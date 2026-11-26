@@ -397,6 +397,11 @@ next changes.
 
 ## Unified Project Filter
 
+- Bare `ccusage` defaults to the all-agent monthly report (`0bd56670`).
+  `ccusage .`, `ccusage -p .`, and `ccusage --project .` apply the same
+  directory filter and configuration defaults to that report (`4f21a5c8`).
+  Command names take precedence over directory shortcuts. Use `./daily` for
+  a directory named `daily`.
 - `ccusage daily|weekly|monthly|session -p, --project <dir>` keeps only usage
   whose recorded working directory is `<dir>` or below it, across every agent.
   The parser resolves `<dir>` to an absolute path (canonical when it exists, so
@@ -422,6 +427,33 @@ Primary owners: `rust/crates/ccusage-cli/src/types.rs`
 `rust/crates/ccusage-cli-parser/src/parser.rs` (`parse_project_arg`),
 `rust/crates/ccusage-adapter-all/src/loader.rs`, and
 `rust/adapters/codex/src/paths.rs` (`session_cwd`).
+
+## Cross-Agent Project Report
+
+`ccusage projects` (`ef9ef1a0`) groups recorded usage across agents by Git
+checkout and sorts by cost. Nested repositories and worktrees have separate
+rows. `--by-directory` uses the recorded directories, and `--project`
+filters entries before grouping. See the [project report guide](docs/guide/project-reports.md).
+
+- Keep a project visible when its cost or tokens reach 0.1% of the selected
+  period's total or 1% of the last 30 calendar days within that period.
+  Always show current, explicitly filtered, unknown, restored, and
+  missing-pricing rows. Fold the remainder into `Other projects (N)` with
+  their totals and breakdowns. `--all` expands the table. JSON includes
+  every project, with optional per-agent breakdowns through `--by-agent`.
+- Group a deleted Claude subdirectory under its checkout only when the
+  recorded project context is unambiguous and the surviving ancestor agrees.
+  For Codex, group by session directory after deduplication and replay
+  filtering. Label directory-less records marked `ccusage_reconstruction`
+  as `Restored usage (project unavailable)`. Keep ordinary unknown usage
+  visible separately.
+
+## Local Rust Builds
+
+Commit `563b9df1` limits development and test artifact growth.
+`rust/Cargo.toml` disables debug symbols and incremental compilation in
+the dev profile, which the test profile inherits. `rust/.cargo/config.toml`
+also disables incremental compilation when Cargo discovers that config.
 
 ## Antigravity Source
 
