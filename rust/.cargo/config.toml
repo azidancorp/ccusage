@@ -1,0 +1,5 @@
+# Incremental caches were accumulating 8+ GB under target/debug/incremental
+# and cargo never prunes them. Disable incremental compilation for this
+# workspace; `cargo check`/`test` cycles stay fast enough via the deps cache.
+[build]
+incremental = false

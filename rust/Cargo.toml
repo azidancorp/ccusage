@@ -70,6 +70,11 @@ unicode-width = "0.2.2"
 ureq = { version = "3.4.2", default-features = false, features = ["rustls", "gzip"] }
 zstd = { version = "0.14.2", default-features = false }
 
+# Keep local development and test artifacts small; test inherits this profile.
+[profile.dev]
+debug = 0
+incremental = false
+
 [profile.release]
 codegen-units = 1
 lto = "fat"
