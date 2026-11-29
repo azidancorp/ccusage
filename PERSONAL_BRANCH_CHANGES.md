@@ -230,6 +230,10 @@ alias `e2c08729`.
   ($1.00/$3.20/$0.20 per million). Test
   `pricing::tests::pony_alpha_prices_as_glm_5_at_the_official_rates` pins the
   alias to GLM-5's rates and context limit.
+- `gpt-5.2-codex-xmas` (the December 2025 holiday Codex variant) aliases to
+  `gpt-5.2-codex` in `pricing/data.rs` `ALIASES`. Upstream's stricter name
+  matching stopped fuzzy-matching it in the 2026-11-29 merge, pricing it at
+  $0. Test `prices_the_holiday_codex_variant_as_gpt_5_2_codex`.
 
 - GLM-5.2 is retired from use (fully superseded by GLM-5.3): its hardcoded
   `put_builtin_entry`/context-limit in `pricing.rs` was removed. Bare

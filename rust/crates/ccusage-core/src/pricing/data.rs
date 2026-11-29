@@ -472,6 +472,8 @@ pub(super) static ANTHROPIC_LONG_CONTEXT: &[(&str, CuratedLongContext)] = &[
 
 pub(super) static ALIASES: &[(&str, &str)] = &[
     ("openrouter/pony-alpha", "zai/glm-5"),
+    // Personal: the December 2025 holiday Codex variant bills as gpt-5.2-codex.
+    ("gpt-5.2-codex-xmas", "gpt-5.2-codex"),
     ("gpt-reserve", "gpt-5.6-luna"),
     ("gpt-5.6", "gpt-5.6-sol"),
     ("gpt-5.3-spark", "gpt-5.3-codex-spark"),

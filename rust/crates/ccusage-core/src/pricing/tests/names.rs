@@ -183,8 +183,20 @@ fn model_suffix_matches_only_at_the_last_occurrence() {
 
 #[test]
 fn builtin_price_aliases_require_an_explicit_table_entry() {
-    // Personal adds `openrouter/pony-alpha` -> `zai/glm-5`.
-    assert_eq!(super::super::data::ALIASES.len(), 4);
+    // Personal adds `openrouter/pony-alpha` -> `zai/glm-5` and
+    // `gpt-5.2-codex-xmas` -> `gpt-5.2-codex`.
+    assert_eq!(super::super::data::ALIASES.len(), 5);
+}
+
+#[test]
+fn prices_the_holiday_codex_variant_as_gpt_5_2_codex() {
+    crate::test_support::install_pricing_snapshots();
+    let pricing = PricingMap::load_embedded();
+    assert_eq!(
+        pricing.find("gpt-5.2-codex-xmas"),
+        pricing.find("gpt-5.2-codex")
+    );
+    assert!(pricing.find("gpt-5.2-codex-xmas").is_some());
 }
 
 #[test]
