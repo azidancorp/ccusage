@@ -1,6 +1,5 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 330
 description: COLUMNS=200 ccusage session --offline --json --since 20251231 --until 20260101
 ---
 exit: 0
@@ -2986,6 +2985,70 @@ exit: 0
       "totalTokens": 8
     },
     {
+      "agent": "devin",
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 0,
+      "inputTokens": 300,
+      "metadata": {
+        "lastActivity": "2026-01-01T12:00:00.000Z"
+      },
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.0,
+          "inputTokens": 300,
+          "missingPricing": true,
+          "modelName": "devin-mystery-1",
+          "outputTokens": 70
+        }
+      ],
+      "modelsUsed": [
+        "devin-mystery-1"
+      ],
+      "outputTokens": 70,
+      "period": "sess-alpha",
+      "totalCost": 0,
+      "totalTokens": 370
+    },
+    {
+      "agent": "devin",
+      "cacheCreationTokens": 400,
+      "cacheReadTokens": 800,
+      "inputTokens": 3800,
+      "metadata": {
+        "lastActivity": "2026-01-01T00:10:00.000Z"
+      },
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 400,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 2000,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 300
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 200,
+          "cost": 0.0,
+          "inputTokens": 1800,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 800
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high",
+        "swe-2-flash-medium"
+      ],
+      "outputTokens": 1100,
+      "period": "sess-beta",
+      "totalCost": 0,
+      "totalTokens": 6100
+    },
+    {
       "agent": "dsh",
       "cacheCreationTokens": 0,
       "cacheReadTokens": 0,
@@ -3038,12 +3101,12 @@ exit: 0
     }
   ],
   "totals": {
-    "cacheCreationTokens": 9001,
-    "cacheReadTokens": 568414,
-    "inputTokens": 870619,
-    "outputTokens": 31113,
+    "cacheCreationTokens": 9401,
+    "cacheReadTokens": 569214,
+    "inputTokens": 874719,
+    "outputTokens": 32283,
     "totalCost": 15.020779175000005,
-    "totalTokens": 1485179,
+    "totalTokens": 1491649,
     "unpricedModels": [
       "GLM-5.3",
       "[openclaw] openclaw-mystery-1",
@@ -3055,6 +3118,7 @@ exit: 0
       "codebuff-mystery-1",
       "codex-mystery-1",
       "copilot-mystery-1",
+      "devin-mystery-1",
       "droid-mystery-1",
       "dsh-mystery-1",
       "gemini-mystery-1",
@@ -3067,6 +3131,8 @@ exit: 0
       "mystery-model-9000",
       "opencode-mystery-1",
       "opus",
+      "swe-2-1-high",
+      "swe-2-flash-medium",
       "unknown",
       "zcode-mystery-1"
     ]

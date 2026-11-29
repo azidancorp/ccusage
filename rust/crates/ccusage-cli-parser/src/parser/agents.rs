@@ -5,7 +5,7 @@ use ccusage_cli::{
 };
 
 use super::{
-    RootOptions, agent_command_args, command_option, parse_extra_command,
+    RootOptions, agent_command_args, command_option, parse_directory_arg, parse_extra_command,
     shared::{parse_claude_report_arg, parse_shared_arg, parse_shared_arg_for_command},
     values::{parse_codex_speed, parse_week_day},
 };
@@ -51,6 +51,7 @@ pub(super) fn parse_agent_command(
         | StandardAgent::ZCode
         | StandardAgent::Cline
         | StandardAgent::Dsh => parse_basic_agent_command(parser, shared, agent, config),
+        StandardAgent::Devin => parse_devin_command(parser, shared, config),
     }
 }
 
@@ -212,6 +213,25 @@ fn parse_basic_agent_command(
         }
     }
     Ok(Command::agent_report(agent, args))
+}
+
+fn parse_devin_command(
+    parser: &mut ArgParser,
+    shared: SharedArgs,
+    config: &dyn CliConfig,
+) -> Result<Command, String> {
+    let kind = parse_agent_report_kind(parser, StandardAgent::Devin)?;
+    let mut args = agent_command_args(shared, kind);
+    args.start_of_week = weekly_start(config, kind);
+    while parser.peek().is_some() {
+        if parse_week_start(parser, kind, &mut args.start_of_week)?
+            || parse_directory_arg(parser, &mut args.shared.project)?
+        {
+            continue;
+        }
+        parse_shared_arg(parser, &mut args.shared)?;
+    }
+    Ok(Command::agent_report(StandardAgent::Devin, args))
 }
 
 fn parse_opencode_command(

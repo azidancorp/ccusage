@@ -1,6 +1,5 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 330
 description: COLUMNS=200 ccusage monthly --offline --json --timezone Asia/Tokyo
 ---
 exit: 0
@@ -37,9 +36,9 @@ exit: 0
     },
     {
       "agent": "all",
-      "cacheCreationTokens": 7274,
-      "cacheReadTokens": 134106,
-      "inputTokens": 83000,
+      "cacheCreationTokens": 7374,
+      "cacheReadTokens": 134436,
+      "inputTokens": 84100,
       "metadata": {
         "agents": [
           "amp",
@@ -49,6 +48,7 @@ exit: 0
           "codebuff",
           "codex",
           "copilot",
+          "devin",
           "droid",
           "dsh",
           "gemini",
@@ -299,6 +299,15 @@ exit: 0
           "outputTokens": 5
         },
         {
+          "cacheCreationTokens": 100,
+          "cacheReadTokens": 330,
+          "cost": 0.0,
+          "inputTokens": 1100,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 250
+        },
+        {
           "cacheCreationTokens": 20,
           "cacheReadTokens": 500,
           "cost": 0.0,
@@ -376,18 +385,19 @@ exit: 0
         "kimi-k2-thinking",
         "qwen-mystery-1",
         "qwen3-coder-plus",
+        "swe-2-1-high",
         "unknown"
       ],
-      "outputTokens": 15324,
+      "outputTokens": 15574,
       "period": "2025-12",
       "totalCost": 9.749195260000002,
-      "totalTokens": 240374
+      "totalTokens": 242154
     },
     {
       "agent": "all",
-      "cacheCreationTokens": 10491,
-      "cacheReadTokens": 1186194,
-      "inputTokens": 1180596,
+      "cacheCreationTokens": 10941,
+      "cacheReadTokens": 1187594,
+      "inputTokens": 1185496,
       "metadata": {
         "agents": [
           "amp",
@@ -397,6 +407,7 @@ exit: 0
           "codebuff",
           "codex",
           "copilot",
+          "devin",
           "droid",
           "dsh",
           "gemini",
@@ -909,6 +920,33 @@ exit: 0
           "outputTokens": 30
         },
         {
+          "cacheCreationTokens": 400,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 2000,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 300
+        },
+        {
+          "cacheCreationTokens": 50,
+          "cacheReadTokens": 800,
+          "cost": 0.0,
+          "inputTokens": 2600,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 1100
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.0,
+          "inputTokens": 300,
+          "missingPricing": true,
+          "modelName": "devin-mystery-1",
+          "outputTokens": 70
+        },
+        {
           "cacheCreationTokens": 0,
           "cacheReadTokens": 0,
           "cost": 0.0,
@@ -1063,6 +1101,7 @@ exit: 0
         "deepseek-flash",
         "deepseek-v4-flash",
         "deepseek-v4-pro",
+        "devin-mystery-1",
         "devstral-medium-latest",
         "gemini-2-5-pro",
         "gemini-2.5-flash",
@@ -1103,13 +1142,15 @@ exit: 0
         "qwen-mystery-1",
         "qwen/qwen3-coder",
         "qwen3-coder-plus",
+        "swe-2-1-high",
+        "swe-2-flash-medium",
         "unknown",
         "zcode-mystery-1"
       ],
-      "outputTokens": 38541,
+      "outputTokens": 40011,
       "period": "2026-01",
       "totalCost": 18.829380365,
-      "totalTokens": 2424626
+      "totalTokens": 2432846
     },
     {
       "agent": "all",
@@ -1141,12 +1182,12 @@ exit: 0
     }
   ],
   "totals": {
-    "cacheCreationTokens": 17765,
-    "cacheReadTokens": 1322300,
-    "inputTokens": 1264607,
-    "outputTokens": 54372,
+    "cacheCreationTokens": 18315,
+    "cacheReadTokens": 1324030,
+    "inputTokens": 1270607,
+    "outputTokens": 56092,
     "totalCost": 28.581929375,
-    "totalTokens": 2668518,
+    "totalTokens": 2678518,
     "unpricedModels": [
       "GLM-5.3",
       "[openclaw] openclaw-mystery-1",
@@ -1161,6 +1202,7 @@ exit: 0
       "codebuff-mystery-1",
       "codex-mystery-1",
       "copilot-mystery-1",
+      "devin-mystery-1",
       "droid-mystery-1",
       "dsh-mystery-1",
       "gemini-mystery-1",
@@ -1175,6 +1217,8 @@ exit: 0
       "opencode-mystery-1",
       "opus",
       "qwen-mystery-1",
+      "swe-2-1-high",
+      "swe-2-flash-medium",
       "unknown",
       "zcode-mystery-1"
     ]

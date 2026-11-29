@@ -1,0 +1,91 @@
+---
+source: crates/ccusage/tests/golden/mod.rs
+description: COLUMNS=200 ccusage devin monthly --offline --json --timezone Asia/Tokyo
+---
+exit: 0
+--- stdout ---
+{
+  "monthly": [
+    {
+      "cacheCreationTokens": 100,
+      "cacheReadTokens": 330,
+      "inputTokens": 1100,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 100,
+          "cacheReadTokens": 330,
+          "cost": 0.0,
+          "inputTokens": 1100,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 250
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high"
+      ],
+      "month": "2025-12",
+      "outputTokens": 250,
+      "totalCost": 0.0,
+      "totalTokens": 1780
+    },
+    {
+      "cacheCreationTokens": 450,
+      "cacheReadTokens": 1400,
+      "inputTokens": 4900,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 400,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 2000,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 300
+        },
+        {
+          "cacheCreationTokens": 50,
+          "cacheReadTokens": 800,
+          "cost": 0.0,
+          "inputTokens": 2600,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 1100
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.0,
+          "inputTokens": 300,
+          "missingPricing": true,
+          "modelName": "devin-mystery-1",
+          "outputTokens": 70
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high",
+        "swe-2-flash-medium",
+        "devin-mystery-1"
+      ],
+      "month": "2026-01",
+      "outputTokens": 1470,
+      "totalCost": 0.0,
+      "totalTokens": 8220
+    }
+  ],
+  "totals": {
+    "cacheCreationTokens": 550,
+    "cacheReadTokens": 1730,
+    "inputTokens": 6000,
+    "outputTokens": 1720,
+    "totalCost": 0.0,
+    "totalTokens": 10000,
+    "unpricedModels": [
+      "devin-mystery-1",
+      "swe-2-1-high",
+      "swe-2-flash-medium"
+    ]
+  }
+}
+
+--- stderr ---

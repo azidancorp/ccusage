@@ -1,0 +1,107 @@
+---
+source: crates/ccusage/tests/golden/mod.rs
+description: COLUMNS=200 ccusage devin session --offline --json --timezone Asia/Tokyo
+---
+exit: 0
+--- stdout ---
+{
+  "sessions": [
+    {
+      "cacheCreationTokens": 150,
+      "cacheReadTokens": 930,
+      "firstActivity": "2025-12-27T22:00:00.000Z",
+      "inputTokens": 2200,
+      "lastActivity": "2026-01-02T10:00:00.000Z",
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 100,
+          "cacheReadTokens": 330,
+          "cost": 0.0,
+          "inputTokens": 1100,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 250
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.0,
+          "inputTokens": 300,
+          "missingPricing": true,
+          "modelName": "devin-mystery-1",
+          "outputTokens": 70
+        },
+        {
+          "cacheCreationTokens": 50,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 800,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 300
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high",
+        "devin-mystery-1",
+        "swe-2-flash-medium"
+      ],
+      "outputTokens": 620,
+      "projectPath": "/work/alpha",
+      "sessionId": "sess-alpha",
+      "totalCost": 0.0,
+      "totalTokens": 3900
+    },
+    {
+      "cacheCreationTokens": 400,
+      "cacheReadTokens": 800,
+      "firstActivity": "2025-12-31T15:30:00.000Z",
+      "inputTokens": 3800,
+      "lastActivity": "2026-01-01T00:10:00.000Z",
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 400,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 2000,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 300
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 200,
+          "cost": 0.0,
+          "inputTokens": 1800,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 800
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high",
+        "swe-2-flash-medium"
+      ],
+      "outputTokens": 1100,
+      "projectPath": "/work/beta",
+      "sessionId": "sess-beta",
+      "totalCost": 0.0,
+      "totalTokens": 6100
+    }
+  ],
+  "totals": {
+    "cacheCreationTokens": 550,
+    "cacheReadTokens": 1730,
+    "inputTokens": 6000,
+    "outputTokens": 1720,
+    "totalCost": 0.0,
+    "totalTokens": 10000,
+    "unpricedModels": [
+      "devin-mystery-1",
+      "swe-2-1-high",
+      "swe-2-flash-medium"
+    ]
+  }
+}
+
+--- stderr ---

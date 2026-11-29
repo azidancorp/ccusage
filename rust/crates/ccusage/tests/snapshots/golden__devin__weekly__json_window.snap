@@ -1,0 +1,68 @@
+---
+source: crates/ccusage/tests/golden/mod.rs
+description: COLUMNS=200 ccusage devin weekly --offline --json --since 20251231 --until 20260101
+---
+exit: 0
+--- stdout ---
+{
+  "totals": {
+    "cacheCreationTokens": 400,
+    "cacheReadTokens": 800,
+    "inputTokens": 4100,
+    "outputTokens": 1170,
+    "totalCost": 0.0,
+    "totalTokens": 6470,
+    "unpricedModels": [
+      "devin-mystery-1",
+      "swe-2-1-high",
+      "swe-2-flash-medium"
+    ]
+  },
+  "weekly": [
+    {
+      "cacheCreationTokens": 400,
+      "cacheReadTokens": 800,
+      "inputTokens": 4100,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 400,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 2000,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 300
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 200,
+          "cost": 0.0,
+          "inputTokens": 1800,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 800
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.0,
+          "inputTokens": 300,
+          "missingPricing": true,
+          "modelName": "devin-mystery-1",
+          "outputTokens": 70
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high",
+        "swe-2-flash-medium",
+        "devin-mystery-1"
+      ],
+      "outputTokens": 1170,
+      "totalCost": 0.0,
+      "totalTokens": 6470,
+      "week": "2025-12-29"
+    }
+  ]
+}
+
+--- stderr ---

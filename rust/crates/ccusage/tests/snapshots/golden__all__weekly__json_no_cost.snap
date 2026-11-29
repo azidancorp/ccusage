@@ -1,17 +1,16 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 330
 description: COLUMNS=200 ccusage weekly --offline --json --no-cost
 ---
 exit: 0
 --- stdout ---
 {
   "totals": {
-    "cacheCreationTokens": 17765,
-    "cacheReadTokens": 1322300,
-    "inputTokens": 1264607,
-    "outputTokens": 54372,
-    "totalTokens": 2668518,
+    "cacheCreationTokens": 18315,
+    "cacheReadTokens": 1324030,
+    "inputTokens": 1270607,
+    "outputTokens": 56092,
+    "totalTokens": 2678518,
     "unpricedModels": [
       "GLM-5.3",
       "[openclaw] openclaw-mystery-1",
@@ -26,6 +25,7 @@ exit: 0
       "codebuff-mystery-1",
       "codex-mystery-1",
       "copilot-mystery-1",
+      "devin-mystery-1",
       "droid-mystery-1",
       "dsh-mystery-1",
       "gemini-mystery-1",
@@ -40,6 +40,8 @@ exit: 0
       "opencode-mystery-1",
       "opus",
       "qwen-mystery-1",
+      "swe-2-1-high",
+      "swe-2-flash-medium",
       "unknown",
       "zcode-mystery-1"
     ]
@@ -74,8 +76,8 @@ exit: 0
     {
       "agent": "all",
       "cacheCreationTokens": 1264,
-      "cacheReadTokens": 1093,
-      "inputTokens": 8483,
+      "cacheReadTokens": 1123,
+      "inputTokens": 8583,
       "metadata": {
         "agents": [
           "amp",
@@ -85,6 +87,7 @@ exit: 0
           "codebuff",
           "codex",
           "copilot",
+          "devin",
           "droid",
           "dsh",
           "gemini",
@@ -175,6 +178,14 @@ exit: 0
         },
         {
           "cacheCreationTokens": 0,
+          "cacheReadTokens": 30,
+          "inputTokens": 100,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 50
+        },
+        {
+          "cacheCreationTokens": 0,
           "cacheReadTokens": 0,
           "inputTokens": 500,
           "missingPricing": true,
@@ -211,17 +222,18 @@ exit: 0
         "gpt-5",
         "grok-4.5-build",
         "kimi-k2-thinking",
+        "swe-2-1-high",
         "unknown"
       ],
-      "outputTokens": 1760,
+      "outputTokens": 1810,
       "period": "2025-12-22",
-      "totalTokens": 12630
+      "totalTokens": 12810
     },
     {
       "agent": "all",
-      "cacheCreationTokens": 16501,
-      "cacheReadTokens": 1319207,
-      "inputTokens": 1255113,
+      "cacheCreationTokens": 17051,
+      "cacheReadTokens": 1320907,
+      "inputTokens": 1261013,
       "metadata": {
         "agents": [
           "amp",
@@ -231,6 +243,7 @@ exit: 0
           "codebuff",
           "codex",
           "copilot",
+          "devin",
           "droid",
           "dsh",
           "gemini",
@@ -690,6 +703,30 @@ exit: 0
           "outputTokens": 30
         },
         {
+          "cacheCreationTokens": 500,
+          "cacheReadTokens": 900,
+          "inputTokens": 3000,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 500
+        },
+        {
+          "cacheCreationTokens": 50,
+          "cacheReadTokens": 800,
+          "inputTokens": 2600,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 1100
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "inputTokens": 300,
+          "missingPricing": true,
+          "modelName": "devin-mystery-1",
+          "outputTokens": 70
+        },
+        {
           "cacheCreationTokens": 20,
           "cacheReadTokens": 500,
           "inputTokens": 300,
@@ -848,6 +885,7 @@ exit: 0
         "deepseek-flash",
         "deepseek-v4-flash",
         "deepseek-v4-pro",
+        "devin-mystery-1",
         "devstral-medium-latest",
         "droid-mystery-1",
         "dsh-mystery-1",
@@ -892,12 +930,14 @@ exit: 0
         "qwen-mystery-1",
         "qwen/qwen3-coder",
         "qwen3-coder-plus",
+        "swe-2-1-high",
+        "swe-2-flash-medium",
         "unknown",
         "zcode-mystery-1"
       ],
-      "outputTokens": 52105,
+      "outputTokens": 53775,
       "period": "2025-12-29",
-      "totalTokens": 2652370
+      "totalTokens": 2662190
     },
     {
       "agent": "all",

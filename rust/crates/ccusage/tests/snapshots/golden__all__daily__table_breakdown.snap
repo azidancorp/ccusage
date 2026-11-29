@@ -1,6 +1,5 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 330
 description: COLUMNS=120 ccusage daily --offline --breakdown
 ---
 exit: 0
@@ -13,7 +12,7 @@ exit: 0
 │            │ - ZCode      │ - gpt-5      │         11 │         7 │          0 │          0 │         18 │     $0.00 │
 │            │              │   └─ gpt-5   │         11 │         7 │          0 │          0 │         18 │     $0.00 │
 ├────────────┼──────────────┼──────────────┼────────────┼───────────┼────────────┼────────────┼────────────┼───────────┤
-│ 2025-12-27 │ All          │              │      8,483 │     1,760 │      1,264 │      1,093 │     12,630 │     $3.83 │
+│ 2025-12-27 │ All          │              │      8,583 │     1,810 │      1,264 │      1,123 │     12,810 │     $3.83 │
 │            │ - Amp        │ - sonnet-4   │        100 │        50 │          0 │          0 │        150 │     $0.00 │
 │            │              │ └─ sonnet-4  │        100 │        50 │          0 │          0 │        150 │     $0.00 │
 │            │ - Antigravi… │ - antigravi… │         10 │         5 │          0 │          0 │         15 │     $0.00 │
@@ -30,6 +29,9 @@ exit: 0
 │            │ - GitHub     │ - opus-4     │        300 │       150 │        100 │        200 │        750 │     $0.40 │
 │            │ Copilot CLI  │              │            │           │            │            │            │           │
 │            │              │   └─ opus-4  │        300 │       150 │        100 │        200 │        750 │     $0.40 │
+│            │ - Devin CLI  │ - swe-2-1-h… │        100 │        50 │          0 │         30 │        180 │     $0.00 │
+│            │              │ └─           │        100 │        50 │          0 │         30 │        180 │     $0.00 │
+│            │              │ swe-2-1-high │            │           │            │            │            │           │
 │            │ - Droid      │ - sonnet-4   │        100 │        50 │          0 │          0 │        150 │     $0.00 │
 │            │              │ └─ sonnet-4  │        100 │        50 │          0 │          0 │        150 │     $0.00 │
 │            │ - DeepSeek   │ - unknown    │        500 │        81 │          0 │          0 │        581 │     $0.00 │
@@ -78,7 +80,7 @@ exit: 0
 │            │              │   └─ opus-4  │        150 │        25 │          0 │          0 │        175 │     $0.00 │
 │            │              │   └─ GLM-5.2 │        100 │        50 │         30 │         50 │        230 │     $0.00 │
 ├────────────┼──────────────┼──────────────┼────────────┼───────────┼────────────┼────────────┼────────────┼───────────┤
-│ 2025-12-30 │ All          │              │     58,826 │    10,250 │      5,850 │    122,133 │    197,489 │     $5.69 │
+│ 2025-12-30 │ All          │              │     59,826 │    10,450 │      5,950 │    122,433 │    199,089 │     $5.69 │
 │            │ - Amp        │ - sonnet-4   │      1,000 │       200 │        300 │      4,000 │      5,500 │     $0.01 │
 │            │              │ └─ sonnet-4  │      1,000 │       200 │        300 │      4,000 │      5,500 │     $0.01 │
 │            │ - Antigravi… │ - gemini-3-… │      1,005 │       201 │         50 │      4,500 │      5,856 │     $0.01 │
@@ -111,6 +113,9 @@ exit: 0
 │            │              │ └─ sonnet-4  │      2,400 │       500 │        200 │        600 │      3,720 │     $0.21 │
 │            │              │   └─ unknown │          0 │         0 │          0 │          0 │          0 │     $0.10 │
 │            │              │ └─ haiku-4-5 │        100 │        10 │          0 │          0 │        110 │     $0.00 │
+│            │ - Devin CLI  │ - swe-2-1-h… │      1,000 │       200 │        100 │        300 │      1,600 │     $0.00 │
+│            │              │ └─           │      1,000 │       200 │        100 │        300 │      1,600 │     $0.00 │
+│            │              │ swe-2-1-high │            │           │            │            │            │           │
 │            │ - Droid      │ - opus-4     │      1,000 │       200 │        300 │      4,000 │      5,560 │     $0.05 │
 │            │              │   └─ opus-4  │      1,000 │       200 │        300 │      4,000 │      5,560 │     $0.05 │
 │            │ - DeepSeek   │ - deepseek-… │      1,380 │       360 │          0 │      8,000 │      9,740 │     $0.00 │
@@ -178,7 +183,7 @@ exit: 0
 │            │              │   └─ GLM-5.2 │        500 │        90 │          0 │        200 │        790 │     $0.00 │
 │            │              │   └─ GLM-5.3 │        120 │        30 │          0 │          0 │        150 │     $0.00 │
 ├────────────┼──────────────┼──────────────┼────────────┼───────────┼────────────┼────────────┼────────────┼───────────┤
-│ 2025-12-31 │ All          │              │     65,234 │    18,184 │      6,111 │    186,066 │    277,798 │    $11.65 │
+│ 2025-12-31 │ All          │              │     68,134 │    18,884 │      6,511 │    186,766 │    282,498 │    $11.65 │
 │            │ - Amp        │ - gpt-5      │      2,300 │       700 │        200 │     12,000 │     15,200 │     $0.01 │
 │            │              │ - haiku-4-5  │            │           │            │            │            │           │
 │            │              │   └─ gpt-5   │      1,400 │       300 │          0 │      5,000 │      6,700 │     $0.01 │
@@ -229,6 +234,12 @@ exit: 0
 │            │              │ copilot-mys… │            │           │            │            │            │           │
 │            │              │   └─ gpt-5   │      2,000 │       380 │          0 │        500 │      2,880 │     $0.01 │
 │            │              │ └─ haiku-4-5 │        730 │       121 │          0 │        100 │        951 │     $0.00 │
+│            │ - Devin CLI  │ - swe-2-1-h… │      2,900 │       700 │        400 │        700 │      4,700 │     $0.00 │
+│            │              │ - swe-2-fla… │            │           │            │            │            │           │
+│            │              │ └─           │      2,000 │       300 │        400 │        600 │      3,300 │     $0.00 │
+│            │              │ swe-2-1-high │            │           │            │            │            │           │
+│            │              │ └─           │        900 │       400 │          0 │        100 │      1,400 │     $0.00 │
+│            │              │ swe-2-flash… │            │           │            │            │            │           │
 │            │ - Droid      │ - droid-mys… │      1,470 │       325 │         20 │      3,000 │      4,825 │     $0.00 │
 │            │              │ - gemini-2-… │            │           │            │            │            │           │
 │            │              │ - gpt-5      │            │           │            │            │            │           │
@@ -336,7 +347,7 @@ exit: 0
 │            │              │ └─           │        800 │       400 │          0 │        100 │      1,300 │     $0.00 │
 │            │              │ GLM-5.3-Fla… │            │           │            │            │            │           │
 ├────────────┼──────────────┼──────────────┼────────────┼───────────┼────────────┼────────────┼────────────┼───────────┤
-│ 2026-01-01 │ All          │              │  1,004,315 │    14,693 │      2,890 │    482,428 │  1,508,105 │     $3.60 │
+│ 2026-01-01 │ All          │              │  1,005,515 │    15,163 │      2,890 │    482,528 │  1,509,875 │     $3.60 │
 │            │ - Amp        │ - amp-myste… │        900 │       170 │          0 │      3,000 │      4,415 │     $0.00 │
 │            │              │ - gpt-5      │            │           │            │            │            │           │
 │            │              │ - sonnet-4   │            │           │            │            │            │           │
@@ -401,6 +412,12 @@ exit: 0
 │            │              │ └─ haiku-4-5 │        580 │        77 │          0 │          0 │        657 │     $0.00 │
 │            │              │ └─           │        600 │        60 │          0 │          0 │        660 │     $0.00 │
 │            │              │ copilot-mys… │            │           │            │            │            │           │
+│            │ - Devin CLI  │ - devin-mys… │      1,200 │       470 │          0 │        100 │      1,770 │     $0.00 │
+│            │              │ - swe-2-fla… │            │           │            │            │            │           │
+│            │              │ └─           │        900 │       400 │          0 │        100 │      1,400 │     $0.00 │
+│            │              │ swe-2-flash… │            │           │            │            │            │           │
+│            │              │ └─           │        300 │        70 │          0 │          0 │        370 │     $0.00 │
+│            │              │ devin-myste… │            │           │            │            │            │           │
 │            │ - Droid      │ - gpt-unkno… │      1,540 │       510 │        200 │      7,000 │      9,625 │     $0.01 │
 │            │              │ - grok-unkn… │            │           │            │            │            │           │
 │            │              │ - haiku-4-5  │            │           │            │            │            │           │
@@ -545,7 +562,7 @@ exit: 0
 │            │              │ └─           │        300 │        70 │          0 │          0 │        370 │     $0.00 │
 │            │              │ zcode-myste… │            │           │            │            │            │           │
 ├────────────┼──────────────┼──────────────┼────────────┼───────────┼────────────┼────────────┼────────────┼───────────┤
-│ 2026-01-02 │ All          │              │    126,738 │     8,978 │      1,650 │    528,580 │    668,978 │     $3.81 │
+│ 2026-01-02 │ All          │              │    127,538 │     9,278 │      1,700 │    529,180 │    670,728 │     $3.81 │
 │            │ - Amp        │ - amp-myste… │        800 │       300 │         50 │      6,000 │      7,650 │     $0.00 │
 │            │              │ - sonnet-4   │            │           │            │            │            │           │
 │            │              │ └─           │        800 │       300 │         50 │      6,000 │      7,150 │     $0.00 │
@@ -601,6 +618,9 @@ exit: 0
 │            │              │   └─ opus-4  │      1,100 │       110 │          0 │          0 │      1,210 │     $0.02 │
 │            │              │   └─ gpt-5   │      1,140 │       179 │          0 │        400 │      1,719 │     $0.00 │
 │            │              │ └─ sonnet-4  │          0 │         0 │          0 │          0 │        567 │     $0.00 │
+│            │ - Devin CLI  │ - swe-2-fla… │        800 │       300 │         50 │        600 │      1,750 │     $0.00 │
+│            │              │ └─           │        800 │       300 │         50 │        600 │      1,750 │     $0.00 │
+│            │              │ swe-2-flash… │            │           │            │            │            │           │
 │            │ - Droid      │ - sonnet-4   │      1,300 │       420 │          0 │      6,000 │      7,720 │     $0.01 │
 │            │              │ └─ sonnet-4  │      1,300 │       420 │          0 │      6,000 │      7,720 │     $0.01 │
 │            │ - DeepSeek   │ - deepseek-… │      3,600 │       600 │        300 │      7,000 │     11,500 │     $0.01 │
@@ -693,7 +713,7 @@ exit: 0
 │            │              │ └─           │      1,000 │       500 │          0 │      2,000 │      3,500 │     $0.00 │
 │            │              │ kimi-for-co… │            │           │            │            │            │           │
 ├────────────┼──────────────┼──────────────┼────────────┼───────────┼────────────┼────────────┼────────────┼───────────┤
-│ Total      │              │              │  1,264,607 │    54,372 │     17,765 │  1,322,300 │  2,668,518 │    $28.58 │
+│ Total      │              │              │  1,270,607 │    56,092 │     18,315 │  1,324,030 │  2,678,518 │    $28.58 │
 └────────────┴──────────────┴──────────────┴────────────┴───────────┴────────────┴────────────┴────────────┴───────────┘
 
 --- stderr ---
@@ -710,6 +730,7 @@ WARN  Missing embedded pricing for cline-mystery-1; cost excludes this model. Ru
 WARN  Missing embedded pricing for codebuff-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for codex-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for copilot-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for devin-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for droid-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for dsh-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for gemini-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
@@ -724,5 +745,7 @@ WARN  Missing embedded pricing for mystery-model-9000; cost excludes this model.
 WARN  Missing embedded pricing for opencode-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for opus; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for qwen-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for swe-2-1-high; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for swe-2-flash-medium; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for unknown; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for zcode-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.

@@ -25,6 +25,7 @@ mod adapter {
     pub(crate) use ccusage_adapter_codebuff as codebuff;
     pub(crate) use ccusage_adapter_codex as codex;
     pub(crate) use ccusage_adapter_copilot as copilot;
+    pub(crate) use ccusage_adapter_devin as devin;
     pub(crate) use ccusage_adapter_droid as droid;
     pub(crate) use ccusage_adapter_dsh as dsh;
     pub(crate) use ccusage_adapter_gemini as gemini;
@@ -75,6 +76,7 @@ fn report_runner(agent: StandardAgent) -> fn(AgentCommandArgs) -> Result<()> {
         StandardAgent::ZCode => adapter::zcode::run,
         StandardAgent::Cline => adapter::cline::run,
         StandardAgent::Dsh => adapter::dsh::run,
+        StandardAgent::Devin => adapter::devin::run,
         StandardAgent::OpenCode => run_opencode,
     }
 }

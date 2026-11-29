@@ -1,6 +1,5 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 330
 description: COLUMNS=200 ccusage session --offline --json --mode display
 ---
 exit: 0
@@ -4516,6 +4515,50 @@ exit: 0
       "totalTokens": 5599
     },
     {
+      "agent": "devin",
+      "cacheCreationTokens": 150,
+      "cacheReadTokens": 930,
+      "inputTokens": 2200,
+      "metadata": {
+        "lastActivity": "2026-01-02T10:00:00.000Z"
+      },
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 100,
+          "cacheReadTokens": 330,
+          "cost": 0.0,
+          "inputTokens": 1100,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 250
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.0,
+          "inputTokens": 300,
+          "modelName": "devin-mystery-1",
+          "outputTokens": 70
+        },
+        {
+          "cacheCreationTokens": 50,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 800,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 300
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high",
+        "devin-mystery-1",
+        "swe-2-flash-medium"
+      ],
+      "outputTokens": 620,
+      "period": "sess-alpha",
+      "totalCost": 0,
+      "totalTokens": 3900
+    },
+    {
       "agent": "dsh",
       "cacheCreationTokens": 1440,
       "cacheReadTokens": 30000,
@@ -4617,6 +4660,41 @@ exit: 0
       "period": "sess-b",
       "totalCost": 0,
       "totalTokens": 306169
+    },
+    {
+      "agent": "devin",
+      "cacheCreationTokens": 400,
+      "cacheReadTokens": 800,
+      "inputTokens": 3800,
+      "metadata": {
+        "lastActivity": "2026-01-01T00:10:00.000Z"
+      },
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 400,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 2000,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 300
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 200,
+          "cost": 0.0,
+          "inputTokens": 1800,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 800
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high",
+        "swe-2-flash-medium"
+      ],
+      "outputTokens": 1100,
+      "period": "sess-beta",
+      "totalCost": 0,
+      "totalTokens": 6100
     },
     {
       "agent": "dsh",
@@ -5411,12 +5489,12 @@ exit: 0
     }
   ],
   "totals": {
-    "cacheCreationTokens": 17865,
-    "cacheReadTokens": 1323200,
-    "inputTokens": 1264232,
-    "outputTokens": 54374,
+    "cacheCreationTokens": 18415,
+    "cacheReadTokens": 1324930,
+    "inputTokens": 1270232,
+    "outputTokens": 56094,
     "totalCost": 24.12330000000001,
-    "totalTokens": 2669165
+    "totalTokens": 2679165
   }
 }
 

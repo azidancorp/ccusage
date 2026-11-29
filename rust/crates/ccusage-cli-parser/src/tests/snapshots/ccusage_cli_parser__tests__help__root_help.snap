@@ -36,6 +36,7 @@ COMMANDS:
   zcode                      Show ZCode usage commands
   cline                      Show Cline usage commands
   dsh                        Show DeepSeek Harness usage commands
+  devin                      Show Devin CLI usage commands
 
 For more info, run any command with the `--help` flag:
   ccusage projects --help
@@ -66,6 +67,7 @@ For more info, run any command with the `--help` flag:
   ccusage zcode --help
   ccusage cline --help
   ccusage dsh --help
+  ccusage devin --help
 
 OPTIONS:
   -j, --json                           Output in JSON format (default: false)

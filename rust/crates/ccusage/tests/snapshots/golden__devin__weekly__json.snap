@@ -1,0 +1,91 @@
+---
+source: crates/ccusage/tests/golden/mod.rs
+description: COLUMNS=200 ccusage devin weekly --offline --json
+---
+exit: 0
+--- stdout ---
+{
+  "totals": {
+    "cacheCreationTokens": 550,
+    "cacheReadTokens": 1730,
+    "inputTokens": 6000,
+    "outputTokens": 1720,
+    "totalCost": 0.0,
+    "totalTokens": 10000,
+    "unpricedModels": [
+      "devin-mystery-1",
+      "swe-2-1-high",
+      "swe-2-flash-medium"
+    ]
+  },
+  "weekly": [
+    {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 30,
+      "inputTokens": 100,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 30,
+          "cost": 0.0,
+          "inputTokens": 100,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 50
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high"
+      ],
+      "outputTokens": 50,
+      "totalCost": 0.0,
+      "totalTokens": 180,
+      "week": "2025-12-22"
+    },
+    {
+      "cacheCreationTokens": 550,
+      "cacheReadTokens": 1700,
+      "inputTokens": 5900,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 500,
+          "cacheReadTokens": 900,
+          "cost": 0.0,
+          "inputTokens": 3000,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 500
+        },
+        {
+          "cacheCreationTokens": 50,
+          "cacheReadTokens": 800,
+          "cost": 0.0,
+          "inputTokens": 2600,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 1100
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.0,
+          "inputTokens": 300,
+          "missingPricing": true,
+          "modelName": "devin-mystery-1",
+          "outputTokens": 70
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high",
+        "swe-2-flash-medium",
+        "devin-mystery-1"
+      ],
+      "outputTokens": 1670,
+      "totalCost": 0.0,
+      "totalTokens": 9820,
+      "week": "2025-12-29"
+    }
+  ]
+}
+
+--- stderr ---

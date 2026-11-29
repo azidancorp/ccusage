@@ -1,0 +1,23 @@
+---
+source: crates/ccusage/tests/golden/mod.rs
+description: COLUMNS=200 ccusage devin session --offline
+---
+exit: 0
+--- stdout ---
+┌────────────┬──────────────────────┬───────────┬───────────┬───────────────┬─────────────┬───────────────┬─────────────┬───────────────┐
+│ Session    │ Models               │     Input │    Output │  Cache Create │  Cache Read │  Total Tokens │  Cost (USD) │ Last Activity │
+├────────────┼──────────────────────┼───────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┼───────────────┤
+│ sess-alpha │ - devin-mystery-1    │     2,200 │       620 │           150 │         930 │         3,900 │       $0.00 │ 2026-01-02    │
+│            │ - swe-2-1-high       │           │           │               │             │               │             │               │
+│            │ - swe-2-flash-medium │           │           │               │             │               │             │               │
+├────────────┼──────────────────────┼───────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┼───────────────┤
+│ sess-beta  │ - swe-2-1-high       │     3,800 │     1,100 │           400 │         800 │         6,100 │       $0.00 │ 2026-01-01    │
+│            │ - swe-2-flash-medium │           │           │               │             │               │             │               │
+├────────────┼──────────────────────┼───────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┼───────────────┤
+│ Total      │                      │     6,000 │     1,720 │           550 │       1,730 │        10,000 │       $0.00 │               │
+└────────────┴──────────────────────┴───────────┴───────────┴───────────────┴─────────────┴───────────────┴─────────────┴───────────────┘
+
+--- stderr ---
+WARN  Missing embedded pricing for devin-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for swe-2-1-high; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for swe-2-flash-medium; cost excludes this model. Run without --offline or update ccusage after pricing is added.

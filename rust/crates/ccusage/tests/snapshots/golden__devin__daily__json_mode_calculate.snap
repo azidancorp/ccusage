@@ -1,0 +1,160 @@
+---
+source: crates/ccusage/tests/golden/mod.rs
+description: COLUMNS=200 ccusage devin daily --offline --json --mode calculate
+---
+exit: 0
+--- stdout ---
+{
+  "daily": [
+    {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 30,
+      "date": "2025-12-27",
+      "inputTokens": 100,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 30,
+          "cost": 0.0,
+          "inputTokens": 100,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 50
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high"
+      ],
+      "outputTokens": 50,
+      "totalCost": 0.0,
+      "totalTokens": 180
+    },
+    {
+      "cacheCreationTokens": 100,
+      "cacheReadTokens": 300,
+      "date": "2025-12-30",
+      "inputTokens": 1000,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 100,
+          "cacheReadTokens": 300,
+          "cost": 0.0,
+          "inputTokens": 1000,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 200
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high"
+      ],
+      "outputTokens": 200,
+      "totalCost": 0.0,
+      "totalTokens": 1600
+    },
+    {
+      "cacheCreationTokens": 400,
+      "cacheReadTokens": 700,
+      "date": "2025-12-31",
+      "inputTokens": 2900,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 400,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 2000,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 300
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 100,
+          "cost": 0.0,
+          "inputTokens": 900,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 400
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-1-high",
+        "swe-2-flash-medium"
+      ],
+      "outputTokens": 700,
+      "totalCost": 0.0,
+      "totalTokens": 4700
+    },
+    {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 100,
+      "date": "2026-01-01",
+      "inputTokens": 1200,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 100,
+          "cost": 0.0,
+          "inputTokens": 900,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 400
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.0,
+          "inputTokens": 300,
+          "missingPricing": true,
+          "modelName": "devin-mystery-1",
+          "outputTokens": 70
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-flash-medium",
+        "devin-mystery-1"
+      ],
+      "outputTokens": 470,
+      "totalCost": 0.0,
+      "totalTokens": 1770
+    },
+    {
+      "cacheCreationTokens": 50,
+      "cacheReadTokens": 600,
+      "date": "2026-01-02",
+      "inputTokens": 800,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 50,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 800,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 300
+        }
+      ],
+      "modelsUsed": [
+        "swe-2-flash-medium"
+      ],
+      "outputTokens": 300,
+      "totalCost": 0.0,
+      "totalTokens": 1750
+    }
+  ],
+  "totals": {
+    "cacheCreationTokens": 550,
+    "cacheReadTokens": 1730,
+    "inputTokens": 6000,
+    "outputTokens": 1720,
+    "totalCost": 0.0,
+    "totalTokens": 10000,
+    "unpricedModels": [
+      "devin-mystery-1",
+      "swe-2-1-high",
+      "swe-2-flash-medium"
+    ]
+  }
+}
+
+--- stderr ---

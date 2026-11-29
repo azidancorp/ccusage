@@ -1,6 +1,5 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 330
 description: COLUMNS=200 ccusage session --offline
 ---
 exit: 0
@@ -348,6 +347,10 @@ exit: 0
 ├────────────┼────────────────────┼────────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┤
 │ ses-v2-ag… │ OpenCode           │          7 │         1 │             0 │           0 │             8 │       $0.00 │
 ├────────────┼────────────────────┼────────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┤
+│ sess-alpha │ Devin CLI          │      2,200 │       620 │           150 │         930 │         3,900 │       $0.00 │
+├────────────┼────────────────────┼────────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┤
+│ sess-beta  │ Devin CLI          │      3,800 │     1,100 │           400 │         800 │         6,100 │       $0.00 │
+├────────────┼────────────────────┼────────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┤
 │ sess-deep  │ DeepSeek Harness   │      3,000 │       700 │             0 │           0 │         3,700 │       $0.00 │
 ├────────────┼────────────────────┼────────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┤
 │ sess-lega… │ DeepSeek Harness   │        500 │        81 │             0 │           0 │           581 │       $0.00 │
@@ -356,7 +359,7 @@ exit: 0
 ├────────────┼────────────────────┼────────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┤
 │ trace-orp… │ GitHub Copilot CLI │         40 │         4 │             0 │           0 │            44 │       $0.00 │
 ├────────────┼────────────────────┼────────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┤
-│ Total      │                    │  1,265,232 │    54,474 │        17,865 │   1,323,200 │     2,670,265 │      $29.36 │
+│ Total      │                    │  1,271,232 │    56,194 │        18,415 │   1,324,930 │     2,680,265 │      $29.36 │
 └────────────┴────────────────────┴────────────┴───────────┴───────────────┴─────────────┴───────────────┴─────────────┘
 
 --- stderr ---
@@ -373,6 +376,7 @@ WARN  Missing embedded pricing for cline-mystery-1; cost excludes this model. Ru
 WARN  Missing embedded pricing for codebuff-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for codex-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for copilot-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for devin-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for droid-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for dsh-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for gemini-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
@@ -387,5 +391,7 @@ WARN  Missing embedded pricing for mystery-model-9000; cost excludes this model.
 WARN  Missing embedded pricing for opencode-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for opus; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for qwen-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for swe-2-1-high; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for swe-2-flash-medium; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for unknown; cost excludes this model. Run without --offline or update ccusage after pricing is added.
 WARN  Missing embedded pricing for zcode-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.

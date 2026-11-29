@@ -1,6 +1,5 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 330
 description: COLUMNS=200 ccusage daily --offline --json --since 20251231 --until 20260101
 ---
 exit: 0
@@ -9,9 +8,9 @@ exit: 0
   "daily": [
     {
       "agent": "all",
-      "cacheCreationTokens": 6111,
-      "cacheReadTokens": 186366,
-      "inputTokens": 65734,
+      "cacheCreationTokens": 6511,
+      "cacheReadTokens": 187066,
+      "inputTokens": 68634,
       "metadata": {
         "agents": [
           "amp",
@@ -21,6 +20,7 @@ exit: 0
           "codebuff",
           "codex",
           "copilot",
+          "devin",
           "droid",
           "dsh",
           "gemini",
@@ -295,6 +295,24 @@ exit: 0
           "outputTokens": 65
         },
         {
+          "cacheCreationTokens": 400,
+          "cacheReadTokens": 600,
+          "cost": 0.0,
+          "inputTokens": 2000,
+          "missingPricing": true,
+          "modelName": "swe-2-1-high",
+          "outputTokens": 300
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 100,
+          "cost": 0.0,
+          "inputTokens": 900,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 400
+        },
+        {
           "cacheCreationTokens": 20,
           "cacheReadTokens": 500,
           "cost": 0.0,
@@ -383,18 +401,20 @@ exit: 0
         "qwen-3-30b",
         "qwen-mystery-1",
         "qwen3-coder-plus",
+        "swe-2-1-high",
+        "swe-2-flash-medium",
         "unknown"
       ],
-      "outputTokens": 18304,
+      "outputTokens": 19004,
       "period": "2025-12-31",
       "totalCost": 11.65392056,
-      "totalTokens": 278718
+      "totalTokens": 283418
     },
     {
       "agent": "all",
       "cacheCreationTokens": 2890,
-      "cacheReadTokens": 482428,
-      "inputTokens": 1004315,
+      "cacheReadTokens": 482528,
+      "inputTokens": 1005515,
       "metadata": {
         "agents": [
           "amp",
@@ -404,6 +424,7 @@ exit: 0
           "codebuff",
           "codex",
           "copilot",
+          "devin",
           "droid",
           "dsh",
           "gemini",
@@ -751,6 +772,24 @@ exit: 0
         },
         {
           "cacheCreationTokens": 0,
+          "cacheReadTokens": 100,
+          "cost": 0.0,
+          "inputTokens": 900,
+          "missingPricing": true,
+          "modelName": "swe-2-flash-medium",
+          "outputTokens": 400
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.0,
+          "inputTokens": 300,
+          "missingPricing": true,
+          "modelName": "devin-mystery-1",
+          "outputTokens": 70
+        },
+        {
+          "cacheCreationTokens": 0,
           "cacheReadTokens": 0,
           "cost": 0.0,
           "inputTokens": 40,
@@ -879,6 +918,7 @@ exit: 0
         "codex-mystery-1",
         "copilot-mystery-1",
         "deepseek-flash",
+        "devin-mystery-1",
         "gemini-2.5-flash",
         "gemini-2.5-pro",
         "gemini-3-flash-preview",
@@ -906,22 +946,23 @@ exit: 0
         "opus",
         "qwen/qwen3-coder",
         "qwen3-coder-plus",
+        "swe-2-flash-medium",
         "unknown",
         "zcode-mystery-1"
       ],
-      "outputTokens": 14693,
+      "outputTokens": 15163,
       "period": "2026-01-01",
       "totalCost": 3.597017315,
-      "totalTokens": 1508105
+      "totalTokens": 1509875
     }
   ],
   "totals": {
-    "cacheCreationTokens": 9001,
-    "cacheReadTokens": 668794,
-    "inputTokens": 1070049,
-    "outputTokens": 32997,
+    "cacheCreationTokens": 9401,
+    "cacheReadTokens": 669594,
+    "inputTokens": 1074149,
+    "outputTokens": 34167,
     "totalCost": 15.250937875,
-    "totalTokens": 1786823,
+    "totalTokens": 1793293,
     "unpricedModels": [
       "GLM-5.3",
       "[openclaw] openclaw-mystery-1",
@@ -933,6 +974,7 @@ exit: 0
       "codebuff-mystery-1",
       "codex-mystery-1",
       "copilot-mystery-1",
+      "devin-mystery-1",
       "droid-mystery-1",
       "dsh-mystery-1",
       "gemini-mystery-1",
@@ -945,6 +987,8 @@ exit: 0
       "mystery-model-9000",
       "opencode-mystery-1",
       "opus",
+      "swe-2-1-high",
+      "swe-2-flash-medium",
       "unknown",
       "zcode-mystery-1"
     ]

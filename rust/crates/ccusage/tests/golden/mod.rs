@@ -6,6 +6,7 @@ pub(crate) mod cline;
 pub(crate) mod codebuff;
 pub(crate) mod codex;
 pub(crate) mod copilot;
+pub(crate) mod devin;
 pub(crate) mod droid;
 pub(crate) mod dsh;
 pub(crate) mod gemini;
