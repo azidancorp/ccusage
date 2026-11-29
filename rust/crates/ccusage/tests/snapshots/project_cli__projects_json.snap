@@ -1,5 +1,6 @@
 ---
 source: crates/ccusage/tests/project_cli.rs
+assertion_line: 621
 expression: "report(&fixture, fixture.root(), &[\"projects\", \"--json\", \"--by-agent\"])"
 ---
 {
@@ -18,7 +19,8 @@ expression: "report(&fixture, fixture.root(), &[\"projects\", \"--json\", \"--by
               "cost": 2.5,
               "inputTokens": 1,
               "modelName": "claude-sonnet-4-20250514",
-              "outputTokens": 2
+              "outputTokens": 2,
+              "storedCost": 2.5
             }
           ],
           "modelsUsed": [
@@ -42,7 +44,8 @@ expression: "report(&fixture, fixture.root(), &[\"projects\", \"--json\", \"--by
           "cost": 2.5,
           "inputTokens": 1,
           "modelName": "claude-sonnet-4-20250514",
-          "outputTokens": 2
+          "outputTokens": 2,
+          "storedCost": 2.5
         }
       ],
       "modelsUsed": [
@@ -68,7 +71,8 @@ expression: "report(&fixture, fixture.root(), &[\"projects\", \"--json\", \"--by
               "cost": 1.25,
               "inputTokens": 10,
               "modelName": "claude-sonnet-4-20250514",
-              "outputTokens": 2
+              "outputTokens": 2,
+              "storedCost": 1.25
             }
           ],
           "modelsUsed": [
@@ -92,7 +96,8 @@ expression: "report(&fixture, fixture.root(), &[\"projects\", \"--json\", \"--by
           "cost": 1.25,
           "inputTokens": 10,
           "modelName": "claude-sonnet-4-20250514",
-          "outputTokens": 2
+          "outputTokens": 2,
+          "storedCost": 1.25
         }
       ],
       "modelsUsed": [

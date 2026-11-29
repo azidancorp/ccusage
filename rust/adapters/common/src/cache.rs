@@ -2,7 +2,7 @@
 
 use std::{
     collections::{BTreeMap, hash_map::DefaultHasher},
-    env, fs,
+    fs,
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
     time::UNIX_EPOCH,
@@ -78,6 +78,9 @@ struct CachedModelBreakdown {
     extra_total_tokens: u64,
     cost_bits: u64,
     missing_pricing: bool,
+    estimated_pricing: bool,
+    cache_creation_1h_tokens: Option<u64>,
+    stored_cost_bits: Option<u64>,
 }
 
 pub fn create_file_state_signature(files: &[PathBuf], extra_values: &[String]) -> String {
@@ -289,13 +292,18 @@ fn file_rows_cache_path(agent: &str, cache_discriminator: &str) -> Option<PathBu
 }
 
 fn stable_shared_options(shared: &SharedArgs) -> String {
-    let model_aliases = env::var_os("CCUSAGE_MODEL_ALIASES");
-    let timezone = shared.timezone.clone().unwrap_or_else(|| {
-        JiffTimeZone::system()
-            .iana_name()
-            .unwrap_or("system-unknown")
-            .to_string()
-    });
+    let model_aliases =
+        ccusage_core::cli::environment::Environment::current().var_os("CCUSAGE_MODEL_ALIASES");
+    let timezone = shared
+        .timezone
+        .as_ref()
+        .map(|tz| tz.name().to_owned())
+        .unwrap_or_else(|| {
+            JiffTimeZone::system()
+                .iana_name()
+                .unwrap_or("system-unknown")
+                .to_string()
+        });
     format!(
         "mode={:?}\noffline={}\nno_cost={}\nsince={:?}\nuntil={:?}\ntimezone={timezone:?}\npricing_overrides={:?}\nmodel_aliases={model_aliases:?}\nproject={:?}",
         shared.mode,
@@ -310,12 +318,13 @@ fn stable_shared_options(shared: &SharedArgs) -> String {
 
 fn usage_cache_dir() -> Option<PathBuf> {
     #[cfg(test)]
-    let _ = env::var_os("XDG_CACHE_HOME")?;
+    let _ = ccusage_core::cli::environment::Environment::current().var_os("XDG_CACHE_HOME")?;
 
-    let root = env::var_os("XDG_CACHE_HOME")
+    let root = ccusage_core::cli::environment::Environment::current()
+        .var_os("XDG_CACHE_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-        .or_else(|| ccusage_core::home::home_dir().map(|home| home.join(".cache")))?;
+        .or_else(|| ccusage_core::cli::home::home_dir().map(|home| home.join(".cache")))?;
     Some(root.join("ccusage").join("usage-rust"))
 }
 
@@ -480,7 +489,10 @@ impl From<ModelBreakdown> for CachedModelBreakdown {
             cache_read_tokens: model.cache_read_tokens,
             extra_total_tokens: model.extra_total_tokens,
             cost_bits: model.cost.to_bits(),
+            stored_cost_bits: model.stored_cost.map(f64::to_bits),
             missing_pricing: model.missing_pricing,
+            estimated_pricing: model.estimated_pricing,
+            cache_creation_1h_tokens: model.cache_creation_1h_tokens,
         }
     }
 }
@@ -495,7 +507,10 @@ impl From<CachedModelBreakdown> for ModelBreakdown {
             cache_read_tokens: model.cache_read_tokens,
             extra_total_tokens: model.extra_total_tokens,
             cost: f64::from_bits(model.cost_bits),
+            stored_cost: model.stored_cost_bits.map(f64::from_bits),
             missing_pricing: model.missing_pricing,
+            estimated_pricing: model.estimated_pricing,
+            cache_creation_1h_tokens: model.cache_creation_1h_tokens,
         }
     }
 }
@@ -528,34 +543,34 @@ mod tests {
     fn source_value_cache_key_changes_with_model_aliases() {
         let fixture = ccusage_test_support::Fixture::new();
         let shared = SharedArgs {
-            timezone: Some("UTC".to_string()),
+            timezone: Some(ccusage_core::cli::ReportTimezone::UTC),
             ..SharedArgs::default()
         };
-        let without_aliases = {
-            let _env = ccusage_test_support::EnvVarsGuard::set_many([
-                (
-                    "XDG_CACHE_HOME",
-                    Some(fixture.root().as_os_str().to_os_string()),
-                ),
-                ("CCUSAGE_MODEL_ALIASES", None),
-            ]);
+        let without_aliases = ccusage_test_support::Environment::with_vars([
+            (
+                "XDG_CACHE_HOME",
+                Some(fixture.root().as_os_str().to_os_string()),
+            ),
+            ("CCUSAGE_MODEL_ALIASES", None),
+        ])
+        .run(|| {
             super::source_value_cache_path("codex", AgentReportKind::Daily, &shared, "test-source")
                 .unwrap()
-        };
-        let with_aliases = {
-            let _env = ccusage_test_support::EnvVarsGuard::set_many([
-                (
-                    "XDG_CACHE_HOME",
-                    Some(fixture.root().as_os_str().to_os_string()),
-                ),
-                (
-                    "CCUSAGE_MODEL_ALIASES",
-                    Some(OsString::from("private-alpha=gpt-5.2")),
-                ),
-            ]);
+        });
+        let with_aliases = ccusage_test_support::Environment::with_vars([
+            (
+                "XDG_CACHE_HOME",
+                Some(fixture.root().as_os_str().to_os_string()),
+            ),
+            (
+                "CCUSAGE_MODEL_ALIASES",
+                Some(OsString::from("private-alpha=gpt-5.2")),
+            ),
+        ])
+        .run(|| {
             super::source_value_cache_path("codex", AgentReportKind::Daily, &shared, "test-source")
                 .unwrap()
-        };
+        });
 
         assert_ne!(without_aliases, with_aliases);
     }
@@ -563,95 +578,101 @@ mod tests {
     #[test]
     fn source_value_cache_reuses_rows_until_signature_changes() {
         let fixture = ccusage_test_support::Fixture::new();
-        let _cache_home = ccusage_test_support::EnvVarGuard::set("XDG_CACHE_HOME", fixture.root());
-        let shared = SharedArgs {
-            timezone: Some("UTC".to_string()),
-            ..SharedArgs::default()
-        };
-        let mut load_count = 0;
+        ccusage_test_support::Environment::with_var("XDG_CACHE_HOME", fixture.root()).run(|| {
+            let shared = SharedArgs {
+                timezone: Some(ccusage_core::cli::ReportTimezone::UTC),
+                ..SharedArgs::default()
+            };
+            let mut load_count = 0;
 
-        let first: Vec<TestRow> = super::load_source_value_with_cache(
-            "claude",
-            AgentReportKind::Daily,
-            &shared,
-            "test-source",
-            "signature-a",
-            || {
-                load_count += 1;
-                Ok(vec![TestRow {
-                    content: "fresh-a".to_string(),
-                }])
-            },
-        )
-        .unwrap();
-        let second: Vec<TestRow> = super::load_source_value_with_cache(
-            "claude",
-            AgentReportKind::Daily,
-            &shared,
-            "test-source",
-            "signature-a",
-            || {
-                load_count += 1;
-                Ok(vec![TestRow {
-                    content: "miss".to_string(),
-                }])
-            },
-        )
-        .unwrap();
-        let third: Vec<TestRow> = super::load_source_value_with_cache(
-            "claude",
-            AgentReportKind::Daily,
-            &shared,
-            "test-source",
-            "signature-b",
-            || {
-                load_count += 1;
-                Ok(vec![TestRow {
-                    content: "fresh-b".to_string(),
-                }])
-            },
-        )
-        .unwrap();
+            let first: Vec<TestRow> = super::load_source_value_with_cache(
+                "claude",
+                AgentReportKind::Daily,
+                &shared,
+                "test-source",
+                "signature-a",
+                || {
+                    load_count += 1;
+                    Ok(vec![TestRow {
+                        content: "fresh-a".to_string(),
+                    }])
+                },
+            )
+            .unwrap();
+            let second: Vec<TestRow> = super::load_source_value_with_cache(
+                "claude",
+                AgentReportKind::Daily,
+                &shared,
+                "test-source",
+                "signature-a",
+                || {
+                    load_count += 1;
+                    Ok(vec![TestRow {
+                        content: "miss".to_string(),
+                    }])
+                },
+            )
+            .unwrap();
+            let third: Vec<TestRow> = super::load_source_value_with_cache(
+                "claude",
+                AgentReportKind::Daily,
+                &shared,
+                "test-source",
+                "signature-b",
+                || {
+                    load_count += 1;
+                    Ok(vec![TestRow {
+                        content: "fresh-b".to_string(),
+                    }])
+                },
+            )
+            .unwrap();
 
-        assert_eq!(first[0].content, "fresh-a");
-        assert_eq!(second[0].content, "fresh-a");
-        assert_eq!(third[0].content, "fresh-b");
-        assert_eq!(load_count, 2);
+            assert_eq!(first[0].content, "fresh-a");
+            assert_eq!(second[0].content, "fresh-a");
+            assert_eq!(third[0].content, "fresh-b");
+            assert_eq!(load_count, 2);
+        });
     }
 
     #[test]
     fn file_rows_cache_reloads_only_changed_files() {
         let cache_fixture = ccusage_test_support::Fixture::new();
-        let _cache_home =
-            ccusage_test_support::EnvVarGuard::set("XDG_CACHE_HOME", cache_fixture.root());
-        let fixture = ccusage_test_support::Fixture::new();
-        let a = fixture.write_file("a.jsonl", "first");
-        let b = fixture.write_file("b.jsonl", "second");
-        let files = vec![a.clone(), b.clone()];
-        let mut load_counts = BTreeMap::<String, usize>::new();
+        ccusage_test_support::Environment::with_var("XDG_CACHE_HOME", cache_fixture.root()).run(
+            || {
+                let fixture = ccusage_test_support::Fixture::new();
+                let a = fixture.write_file("a.jsonl", "first");
+                let b = fixture.write_file("b.jsonl", "second");
+                let files = vec![a.clone(), b.clone()];
+                let mut load_counts = BTreeMap::<String, usize>::new();
 
-        let mut load = |misses: &[std::path::PathBuf]| {
-            misses
-                .iter()
-                .map(|file| {
-                    let key = file.to_string_lossy().into_owned();
-                    *load_counts.entry(key.clone()).or_default() += 1;
-                    vec![TestRow {
-                        content: std::fs::read_to_string(file).unwrap(),
-                    }]
-                })
-                .collect::<Vec<_>>()
-        };
+                let mut load = |misses: &[std::path::PathBuf]| {
+                    misses
+                        .iter()
+                        .map(|file| {
+                            let key = file.to_string_lossy().into_owned();
+                            *load_counts.entry(key.clone()).or_default() += 1;
+                            vec![TestRow {
+                                content: std::fs::read_to_string(file).unwrap(),
+                            }]
+                        })
+                        .collect::<Vec<_>>()
+                };
 
-        let first = super::load_file_rows_with_cache("codex", "test-files", &files, &mut load);
-        let second = super::load_file_rows_with_cache("codex", "test-files", &files, &mut load);
-        std::fs::write(&b, "second-updated").unwrap();
-        let third = super::load_file_rows_with_cache("codex", "test-files", &files, &mut load);
+                let first =
+                    super::load_file_rows_with_cache("codex", "test-files", &files, &mut load);
+                let second =
+                    super::load_file_rows_with_cache("codex", "test-files", &files, &mut load);
+                std::fs::write(&b, "second-updated").unwrap();
+                let third =
+                    super::load_file_rows_with_cache("codex", "test-files", &files, &mut load);
 
-        assert_eq!(first.len(), 2);
-        assert_eq!(second.len(), 2);
-        assert!(third.iter().any(|row| row.content == "second-updated"));
-        assert_eq!(load_counts.get(a.to_string_lossy().as_ref()), Some(&1));
-        assert_eq!(load_counts.get(b.to_string_lossy().as_ref()), Some(&2));
+                assert_eq!(first.len(), 2);
+                assert_eq!(second.len(), 2);
+                assert!(third.iter().any(|row| row.content == "second-updated"));
+                assert_eq!(load_counts.get(a.to_string_lossy().as_ref()), Some(&1));
+                assert_eq!(load_counts.get(b.to_string_lossy().as_ref()), Some(&2));
+            },
+        );
     }
 }

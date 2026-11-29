@@ -1,0 +1,30 @@
+---
+source: crates/ccusage-cli-parser/src/tests/help.rs
+expression: "help_text_for_args(&[\"projects\".to_string()])"
+---
+Show all recorded usage grouped by project across agents
+
+USAGE:
+  ccusage projects <OPTIONS>
+
+OPTIONS:
+  --by-directory                       Group by recorded working directory without resolving Git roots (default: false)
+  -j, --json                           Output in JSON format (default: false)
+  -s, --since <since>                  Filter from date (YYYY-MM-DD or YYYYMMDD)
+  -u, --until <until>                  Filter until date (inclusive)
+  -z, --timezone <timezone>            Timezone for date grouping (IANA)
+  -o, --order [order]                  Sort projects by total cost (default: desc, choices: asc | desc)
+  --all                                Show every project row without significance filtering (default: false)
+  --by-agent                           Include per-agent JSON breakdowns in project rows (default: false)
+  --directory <directory>              Only count usage whose recorded working directory is this directory or below it
+  -O, --offline                        Use cached pricing data where supported (default: false)
+  --no-offline                         Negatable of -O, --offline
+  --compact                            Force compact table layout for narrow terminals (default: false)
+  --no-cost                            Hide cost information in table and JSON output (default: false)
+  --color                              Enable colored output. FORCE_COLOR=1 has the same effect. (default: auto)
+  --no-color                           Disable colored output. NO_COLOR=1 has the same effect. (default: auto)
+  --config <config>                    Path to configuration file (default: auto-discovery)
+  -b, --breakdown                      Show per-model cost breakdown (default: false)
+  --with-models                        Show the Models column in all-agent reports (also implied by --breakdown) (default: false)
+  -h, --help                           Display this help message
+  -v, --version                        Display this version

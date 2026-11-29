@@ -1,183 +1,100 @@
+//! Personal `ccusage projects`: usage across every agent, grouped by Git checkout.
+
 use std::{
     collections::BTreeMap,
     path::{Component, Path},
     sync::{Arc, Mutex},
 };
 
+use ccusage_adapter_common::rows::{SourceRow, summary_rows};
+use ccusage_core::{PricingMap, ReportWindow, SessionAccumulator};
+
 use super::{
     loader, report,
-    types::{AgentLoadSpec, AgentRows, AllAccumulator, AllRow},
+    types::{AllAccumulator, ReportRow},
 };
 use crate::{
-    adapter::*,
-    cli::{CodexSpeed, ProjectsArgs, SharedArgs, SortOrder},
-    *,
+    LoadedEntry, Result,
+    adapter::codex,
+    cli::{ProjectsArgs, SharedArgs, SortOrder},
+    print_json_or_jq, wants_json,
 };
 
 mod visibility;
 
-struct ProjectRows {
-    all: AgentRows,
-    recent: Vec<AllRow>,
-}
-
 pub fn run(args: ProjectsArgs) -> Result<()> {
     let recent = (!args.all && !wants_json(&args.shared))
-        .then(|| visibility::recent_window(&args.shared, utc_now()));
+        .then(|| visibility::recent_window(&args.shared, visibility::today(&args.shared)));
     let (rows, activity) = load_rows(&args.shared, args.by_directory, recent.as_ref())?;
     if wants_json(&args.shared) {
-        print_json_or_jq(
+        return print_json_or_jq(
             report::projects_report_json(&rows, args.by_agent),
             args.shared.jq.as_deref(),
             args.shared.no_cost,
-        )
-    } else {
-        let visible = if args.all {
-            rows
-        } else {
-            visibility::select(rows, &activity, &args.shared, args.by_directory)
-        };
-        report::print_projects_table(&visible, &args.shared)
+        );
     }
+    let visible = if args.all {
+        rows
+    } else {
+        visibility::select(rows, &activity, &args.shared, args.by_directory)
+    };
+    report::print_projects_table(&visible, &args.shared)
 }
 
 fn load_rows(
     shared: &SharedArgs,
     by_directory: bool,
     recent: Option<&SharedArgs>,
-) -> Result<(Vec<AllRow>, Vec<AllRow>)> {
-    let show_progress = log_level() != Some(0)
-        && progress::should_show_usage_load_progress(
-            shared.json,
-            progress::usage_load_output_is_tty(),
-        );
-    let pricing = loader::load_pricing(shared);
+) -> Result<(Vec<ReportRow>, Vec<ReportRow>)> {
     let loader_shared = SharedArgs {
         json: true,
         ..shared.clone()
     };
-    let shared = &loader_shared;
     let recent_shared = recent.map(|recent| SharedArgs {
         json: true,
         ..recent.clone()
     });
-    let recent = recent_shared.as_ref();
-    let recent_rows = Mutex::new(Vec::<AllRow>::new());
-    let mut specs: Vec<AgentLoadSpec<'_>> = Vec::new();
-    // Keep loading/dedupe/pricing with each source. Project aggregation consumes
-    // raw loaded entries so neither calendar nor session grouping loses cwd.
-    macro_rules! source {
-        ($agent:literal, $entries:expr) => {{
-            specs.push(AgentLoadSpec {
-                index: specs.len(),
-                agent: $agent,
-                progress_agent: progress::UsageLoadAgent($agent),
-                load: Box::new(|| {
-                    let loaded = entry_rows($agent, $entries?, shared, by_directory, recent)?;
-                    recent_rows.lock().unwrap().extend(loaded.recent);
-                    Ok(loaded.all)
-                }),
-            });
-        }};
-    }
-    source!("claude", claude::load_project_entries(shared));
-    {
-        let index = specs.len();
-        let recent_rows = &recent_rows;
-        let pricing = &pricing;
-        specs.push(AgentLoadSpec {
-            index,
-            agent: "codex",
-            progress_agent: progress::UsageLoadAgent("Codex"),
-            load: Box::new(move || {
-                let speed = codex::resolve_codex_speed(CodexSpeed::Auto);
-                let convert = |groups: BTreeMap<String, CodexGroup>| {
-                    groups
-                        .iter()
-                        .map(|(path, group)| {
-                            loader::codex_group_row(
-                                &if path == codex::RESTORED_PROJECT_LABEL {
-                                    path.clone()
-                                } else {
-                                    project_key(
-                                        "codex",
-                                        (!path.is_empty()).then_some(path.as_str()),
-                                        "",
-                                    )
-                                },
-                                group,
-                                pricing,
-                                speed,
-                                shared.mode,
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                };
-                let rows = convert(codex::load_project_groups(shared)?);
-                if let Some(recent) = recent {
-                    // Keep Codex's native replay filtering and per-request pricing.
-                    let activity = convert(codex::load_project_groups(recent)?);
-                    recent_rows.lock().unwrap().extend(activity);
-                }
-                Ok(AgentRows {
-                    detected: !rows.is_empty(),
-                    rows,
-                })
-            }),
-        });
-    }
-    source!(
-        "opencode",
-        opencode::load_entries(shared, cli::AgentReportKind::Daily)
-    );
-    source!("amp", amp::load_entries(shared, &pricing));
-    source!("droid", droid::load_entries(shared, &pricing));
-    source!("codebuff", codebuff::load_entries(shared, &pricing));
-    source!("hermes", hermes::load_entries(shared, &pricing));
-    source!("pi", pi::load_entries(shared, None, Some(&pricing)));
-    source!("goose", goose::load_entries(shared, &pricing));
-    source!(
-        "openclaw",
-        openclaw::load_entries(shared, None, Some(&pricing))
-    );
-    source!("kilo", kilo::load_entries(shared, &pricing));
-    source!("copilot", copilot::load_entries(shared, &pricing));
-    source!("gemini", gemini::load_entries(shared, &pricing));
-    source!("antigravity", antigravity::load_entries(shared, &pricing));
-    source!("kimi", kimi::load_entries(shared, &pricing));
-    source!("qwen", qwen::load_entries(shared));
-    source!("grok", grok::load_entries(shared, &pricing));
-    source!("zcode", zcode::load_entries(shared, &pricing));
-    for store in loader::resolve_named_pi_store_paths(&shared.pi_stores)? {
-        let agent: &'static str = Box::leak(store.name.into_boxed_str());
-        let pricing = &pricing;
-        let index = specs.len();
-        let recent_rows = &recent_rows;
-        specs.push(AgentLoadSpec {
-            index,
+    let recent_rows = Mutex::new(Vec::<SourceRow>::new());
+    let entry_rows = |agent: &'static str, entries: Vec<LoadedEntry>| {
+        let loaded = entry_rows(
             agent,
-            progress_agent: progress::UsageLoadAgent(agent),
-            load: Box::new(move || {
-                let loaded = entry_rows(
-                    agent,
-                    pi::load_entries_for_store_paths(shared, store.paths, agent, Some(pricing))?,
-                    shared,
-                    by_directory,
-                    recent,
-                )?;
-                recent_rows.lock().unwrap().extend(loaded.recent);
-                Ok(loaded.all)
-            }),
-        });
-    }
-    let mut progress = progress::UsageLoadProgress::new(show_progress);
+            entries,
+            &loader_shared,
+            by_directory,
+            recent_shared.as_ref(),
+        )?;
+        recent_rows.lock().unwrap().extend(loaded.recent);
+        Ok(loaded.all)
+    };
+    let codex_rows = |pricing: Option<&PricingMap>| {
+        let convert = |rows: Vec<SourceRow>| {
+            rows.into_iter()
+                .map(|mut row| {
+                    if row.period != codex::projects::RESTORED_PROJECT_LABEL {
+                        row.period = project_key(
+                            "codex",
+                            (!row.period.is_empty()).then_some(row.period.as_str()),
+                            "",
+                        );
+                    }
+                    row
+                })
+                .collect::<Vec<_>>()
+        };
+        if let Some(recent) = recent_shared.as_ref() {
+            // Codex reloads the recent window so its replay filtering and
+            // per-request pricing apply to that window too.
+            let activity = convert(codex::projects::load_project_rows(recent, pricing)?);
+            recent_rows.lock().unwrap().extend(activity);
+        }
+        Ok(convert(codex::projects::load_project_rows(
+            &loader_shared,
+            pricing,
+        )?))
+    };
+    let loaded = loader::load_project_rows(&loader_shared, &entry_rows, &codex_rows)?;
     let mut repository_keys = BTreeMap::<String, String>::new();
-    let loaded = loader::load_agent_rows_parallel(specs, &mut progress)?;
-    let mut rows = aggregate_projects(
-        loaded.into_iter().flat_map(|loaded| loaded.agent_rows.rows),
-        by_directory,
-        &mut repository_keys,
-    );
+    let mut rows = aggregate_projects(loaded, by_directory, &mut repository_keys);
     let mut activity = recent_rows.into_inner().unwrap();
     activity.sort_by(|a, b| {
         a.agent
@@ -187,7 +104,7 @@ fn load_rows(
     });
     let recent = aggregate_projects(activity, by_directory, &mut repository_keys);
     rows.sort_by(|a, b| {
-        let cost_order = if shared.order_explicit && shared.order == SortOrder::Asc {
+        let cost_order = if shared.order == Some(SortOrder::Asc) {
             a.total_cost.total_cmp(&b.total_cost)
         } else {
             b.total_cost.total_cmp(&a.total_cost)
@@ -198,10 +115,10 @@ fn load_rows(
 }
 
 fn aggregate_projects(
-    rows: impl IntoIterator<Item = AllRow>,
+    rows: impl IntoIterator<Item = SourceRow>,
     by_directory: bool,
     repository_keys: &mut BTreeMap<String, String>,
-) -> Vec<AllRow> {
+) -> Vec<ReportRow> {
     let mut groups = BTreeMap::<String, AllAccumulator>::new();
     for row in rows {
         let key = if by_directory {
@@ -248,6 +165,11 @@ fn repository_root(directory: &str) -> Option<String> {
     (path.is_absolute() && path.is_dir()).then(|| root.to_string())
 }
 
+struct ProjectRows {
+    all: Vec<SourceRow>,
+    recent: Vec<SourceRow>,
+}
+
 fn entry_rows(
     agent: &'static str,
     mut entries: Vec<LoadedEntry>,
@@ -255,7 +177,6 @@ fn entry_rows(
     by_directory: bool,
     recent: Option<&SharedArgs>,
 ) -> Result<ProjectRows> {
-    let detected = !entries.is_empty();
     // Read context before report filters: a session can leave its original cwd
     // before the requested date or directory range starts.
     let contexts = if agent == "claude" && !by_directory {
@@ -263,7 +184,8 @@ fn entry_rows(
     } else {
         BTreeMap::new()
     };
-    filter_loaded_entries_by_date(&mut entries, shared);
+    let window = ReportWindow::from_shared(shared);
+    entries.retain(|entry| window.contains_entry_date(entry.date));
     if shared.project.is_some() {
         let claude_slug = shared.claude_project_slug();
         entries.retain(|entry| {
@@ -273,6 +195,7 @@ fn entry_rows(
                     && claude_slug.as_deref() == Some(entry.project.as_ref()))
         });
     }
+    let recent = recent.map(ReportWindow::from_shared);
     let mut groups = BTreeMap::<
         (String, Option<Arc<str>>),
         (SessionAccumulator, Option<SessionAccumulator>),
@@ -287,13 +210,10 @@ fn entry_rows(
         let context = contexts.get(&entry.project).cloned().flatten();
         let (all, activity) = groups.entry((key, context)).or_default();
         all.add_entry(&entry);
-        if recent.is_some_and(|recent| {
-            date_within_range(
-                &entry.date,
-                recent.since.as_deref(),
-                recent.until.as_deref(),
-            )
-        }) {
+        if recent
+            .as_ref()
+            .is_some_and(|recent| recent.contains_entry_date(entry.date))
+        {
             activity
                 .get_or_insert_with(SessionAccumulator::default)
                 .add_entry(&entry);
@@ -316,11 +236,8 @@ fn entry_rows(
         }
     }
     Ok(ProjectRows {
-        all: AgentRows {
-            rows: loader::summary_rows(agent, summaries, false),
-            detected,
-        },
-        recent: loader::summary_rows(agent, activity, false),
+        all: summary_rows(agent, summaries, false),
+        recent: summary_rows(agent, activity, false),
     })
 }
 
@@ -417,8 +334,8 @@ fn project_key(agent: &str, cwd: Option<&str>, source_project: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ccusage_core::{TimestampMs, TokenUsageRaw, cli::IsoDate};
     use serde_json::json;
-    use std::sync::Arc;
 
     #[test]
     fn project_identity_retains_historical_paths_and_source_labels() {
@@ -448,18 +365,36 @@ mod tests {
     #[test]
     fn project_aggregation_retains_cache_extra_tokens_and_cost_only_usage() {
         let entry = LoadedEntry {
-            data:serde_json::from_value(json!({"timestamp":"2026-01-01T00:00:00Z", "message":{
-                "model":"missing-model", "usage":{"input_tokens":3,"output_tokens":4,"cache_creation_input_tokens":6,"cache_read_input_tokens":5}
-            }})).unwrap(),
-            timestamp:TimestampMs::UNIX_EPOCH, date:"2026-01-01".into(), project:Arc::from("slug"), session_id:Arc::from("a"),
-            project_path:Arc::from("slug"), cwd:Some(Arc::from("/work/a")), cost:2.0, extra_total_tokens:7,
-            credits:None, message_count:None, model:Some("missing-model".into()), usage_limit_reset_time:None,
-            missing_pricing_model:Some("missing-model".into()),
+            usage: TokenUsageRaw {
+                input_tokens: 3,
+                output_tokens: 4,
+                cache_creation_input_tokens: 6,
+                cache_read_input_tokens: 5,
+                ..TokenUsageRaw::default()
+            },
+            message_id: None,
+            version: None,
+            recorded_cost: None,
+            timestamp: TimestampMs::UNIX_EPOCH,
+            date: IsoDate::parse("2026-01-01").unwrap(),
+            project: Arc::from("slug"),
+            session_id: Arc::from("a"),
+            project_path: Arc::from("slug"),
+            cwd: Some(Arc::from("/work/a")),
+            cost: 2.0,
+            extra_total_tokens: 7,
+            credits: None,
+            message_count: None,
+            model: Some("missing-model".into()),
+            usage_limit_reset_time: None,
+            missing_pricing_model: Some("missing-model".into()),
+            estimated_pricing: false,
+            stored_cost: None,
         };
         let mut cost_only = entry.clone();
         cost_only.cwd = None;
         cost_only.project_path = Arc::from("");
-        cost_only.data.message.usage = TokenUsageRaw::default();
+        cost_only.usage = TokenUsageRaw::default();
         cost_only.extra_total_tokens = 0;
         cost_only.cost = 3.0;
         let rows = entry_rows(
@@ -470,8 +405,8 @@ mod tests {
             None,
         )
         .unwrap()
-        .all
-        .rows;
+        .all;
+        let rows = aggregate_projects(rows, true, &mut BTreeMap::new());
         let output = report::projects_report_json(&rows, false);
         assert_eq!(output["totals"]["totalTokens"], 25);
         assert_eq!(output["totals"]["totalCost"], 5.0);

@@ -8,6 +8,32 @@ need separate entries.
 
 ## Audit Baseline
 
+- Last audited: 2026-11-29. Fast-forwarded local `main` to `upstream/main`
+  `5a60e73d` (691 commits) and merged it into `personal`. Upstream rewrote the
+  adapter layer (`UsageSource`/`EntrySource`, `SourceRow`/`ReportRow`), deleted
+  the Codex `loader.rs` and the root `commands/mod.rs`, and rebuilt Codex fork
+  replay around thread-ID markers and prefix/suffix matching. Resolution:
+  - Adopted upstream's recordless dedupe (identical timestamp, model and usage
+    across unrelated sessions count once). Measured on this machine's 503
+    rollouts: zero affected records.
+  - Adopted upstream's fork-replay accounting. Compressed July 2026 forks whose
+    every line carries one rewritten timestamp were skipped entirely by the old
+    personal "leading burst" heuristic; upstream counts them (+774M tokens,
+    175 sessions, verified as the subagents' own usage).
+  - Ported `ccusage projects` onto the new row types (see that section),
+    re-applied the opt-in Models column, and kept the personal tier rules.
+  - **Not ported yet: the persistent usage caches** (Codex per-file/group,
+    Claude summary, all-agent rows). Their host files were deleted upstream;
+    the code survives in git history before this merge. Measured cost of
+    going without: `codex daily` 0.4s cached vs ~36s, unified `monthly` 0.6s
+    vs ~35s. See "Persistent Usage and Pricing Caches".
+  - A bare `ccusage` (and `ccusage .`) now reads the `monthly` config command
+    sections, matching its monthly report (previously `daily`, a leftover of
+    `0bd56670`).
+  - Upstream telemetry is present but inert: it needs a build-time
+    `CCUSAGE_TELEMETRY_ENDPOINT`, which local builds do not set.
+  - Upstream tests that assert rejected behavior are `#[ignore]`d with a
+    `personal:` reason instead of deleted, so later merges stay conflict-free.
 - Last audited: 2026-10-15. Follow-up: copied fork history is skipped again,
   as upstream does; cache keys `codex-groups-personal-v8`,
   `codex-file-events-personal-v7`,
@@ -157,12 +183,21 @@ Origins: `4dfd76cc`, `cd324ec6`, `24224a53`, and date-filtered tier parity
 - Documented, not divergent: `timestamped_usage` retention and within-file
   cumulative-snapshot suppression follow upstream.
 
-Primary owners:
-`rust/adapters/codex/src/{parser,speed,loader,aggregate,report}.rs`.
+- Tests: tier fixtures append `test_support::NEXT_TURN` after each settings
+  line; upstream's `config.toml` tier tests are ignored.
+
+Primary owners: `rust/adapters/codex/src/{parser,speed,aggregate,report}.rs`
+and `aggregate/dedupe.rs` (`effective_service_tier`), `report/cost.rs` (2x
+fallback), `paths.rs` (no configured tier).
 
 ## Persistent Usage and Pricing Caches
 
 Origins: `bdd51021` and `0b90dd79`.
+
+Status 2026-11-29: only the pricing JSON cache and the shared helper
+(`rust/adapters/common/src/cache.rs`) survive the upstream merge. The usage
+caches below are not wired into upstream's new loaders yet; restore them from
+the pre-merge history or retire this section.
 
 - Keep the shared Rust usage-cache helper in
   `rust/adapters/common/src/cache.rs`.
@@ -398,14 +433,14 @@ next changes.
 ## Unified Project Filter
 
 - Bare `ccusage` defaults to the all-agent monthly report (`0bd56670`).
-  `ccusage .`, `ccusage -p .`, and `ccusage --project .` apply the same
+  `ccusage .`, and `ccusage --directory .` apply the same
   directory filter and configuration defaults to that report (`4f21a5c8`).
   Command names take precedence over directory shortcuts. Use `./daily` for
   a directory named `daily`.
-- `ccusage daily|weekly|monthly|session -p, --project <dir>` keeps only usage
+- `ccusage daily|weekly|monthly|session --directory <dir>` keeps only usage
   whose recorded working directory is `<dir>` or below it, across every agent.
   The parser resolves `<dir>` to an absolute path (canonical when it exists, so
-  `--project .` works; a folder that has since been renamed or deleted can still
+  `--directory .` works; a folder that has since been renamed or deleted can still
   be named by its old path).
 - `LoadedEntry::cwd` carries the source-recorded directory; the unified loader
   drops entries without one while the filter is set. Sources: OpenCode
@@ -418,21 +453,26 @@ next changes.
   match and bypasses its grouped cache.
 - Not wired (no local data on this machine): Gemini, Qwen, Goose, Copilot,
   Droid, Kilo, Codebuff, Amp, OpenClaw, Grok, ZCode. Their entries carry
-  `cwd: None`, so they drop out of `--project` reports.
-- The project is part of the unified row cache key; that cache's discriminator
-  moved to `all-agent-rows-v3`.
+  `cwd: None`, so they drop out of `--directory` reports.
+- The unified row cache that keyed on the project is not ported (see the cache
+  section).
+- A bare `ccusage` and `ccusage .` read the `monthly` command sections of the
+  config (`ccusage-config/src/config/discovery.rs`).
+
+The cross-agent filter was originally spelled `--project`. Use `--directory` in personal scripts. On a unified session report, `--project` and `-p` select only the Claude contribution by name.
 
 Primary owners: `rust/crates/ccusage-cli/src/types.rs`
 (`SharedArgs::project_matches` / `claude_project_slug`),
 `rust/crates/ccusage-cli-parser/src/parser.rs` (`parse_project_arg`),
-`rust/crates/ccusage-adapter-all/src/loader.rs`, and
-`rust/adapters/codex/src/paths.rs` (`session_cwd`).
+`rust/adapters/common/src/pipeline.rs` (entry sources),
+`rust/adapters/claude/src/source.rs`, `rust/adapters/opencode/src/source.rs`,
+and `rust/adapters/codex/src/paths.rs` (`matches_directory`).
 
 ## Cross-Agent Project Report
 
 `ccusage projects` (`ef9ef1a0`) groups recorded usage across agents by Git
 checkout and sorts by cost. Nested repositories and worktrees have separate
-rows. `--by-directory` uses the recorded directories, and `--project`
+rows. `--by-directory` uses the recorded directories, and `--directory`
 filters entries before grouping. See the [project report guide](docs/guide/project-reports.md).
 
 - Keep a project visible when its cost or tokens reach 0.1% of the selected
@@ -447,6 +487,13 @@ filters entries before grouping. See the [project report guide](docs/guide/proje
   filtering. Label directory-less records marked `ccusage_reconstruction`
   as `Restored usage (project unavailable)`. Keep ordinary unknown usage
   visible separately.
+- Loading (2026-11-29 port): sources expose entries through the optional
+  `UsageSource::load_project_entries` (generic for `EntrySource` adapters;
+  Claude loads its full history so folder context survives date filters).
+  OpenCode goes through upstream's claims loader, so claude-agent turns Claude
+  Code already recorded are no longer counted twice. Codex uses
+  `codex::projects::load_project_rows`. Output lives in
+  `ccusage-adapter-all/src/report/projects.rs`.
 
 ## Local Rust Builds
 
@@ -483,6 +530,9 @@ retired in favor of upstream #1677; registry-id mappings `918ff024`.
   for the adapter aligned.
 - The heuristic-era `antigravity-analysis/` scripts and blueprint were removed;
   they survive in git history alongside the retired adapter.
+
+- 2026-11-29: upstream now maps `m50` to `gemini-3.1-flash-lite` itself; the
+  personal duplicate arm was dropped. `m149` remains personal.
 
 Primary owner: `rust/adapters/antigravity` (upstream implementation).
 

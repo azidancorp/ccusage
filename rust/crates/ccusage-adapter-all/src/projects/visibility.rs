@@ -1,34 +1,40 @@
 use std::collections::BTreeMap;
 
-use super::{AllAccumulator, AllRow, SharedArgs, repository_root};
-use crate::{MILLIS_PER_DAY, TimestampMs, format_date, parse_ts_timestamp};
+use ccusage_core::{
+    TimestampMs,
+    cli::{DateBound, IsoDate},
+    date_at, resolve_tz,
+};
 
-pub(super) fn recent_window(shared: &SharedArgs, now: TimestampMs) -> SharedArgs {
-    let end = shared
-        .until
-        .clone()
-        .unwrap_or_else(|| format_date(now, shared.timezone.as_deref()).replace('-', ""));
-    let iso = format!("{}-{}-{}T12:00:00Z", &end[..4], &end[4..6], &end[6..]);
-    let start = parse_ts_timestamp(&iso)
-        .and_then(|date| date.checked_sub_millis(29 * MILLIS_PER_DAY))
-        .map(|date| format_date(date, Some("UTC")).replace('-', ""));
-    let since = match (shared.since.as_ref(), start) {
-        (Some(since), Some(start)) => Some(since.max(&start).clone()),
-        (since, start) => since.cloned().or(start),
+use super::{AllAccumulator, ReportRow, SharedArgs, codex, repository_root};
+
+/// The report's current day in its timezone.
+pub(super) fn today(shared: &SharedArgs) -> IsoDate {
+    let now = TimestampMs::from_millis(shared.clock.now().as_millisecond());
+    date_at(now, &resolve_tz(shared.timezone.as_ref()))
+}
+
+/// The last 30 calendar days of the selected period, ending at `--until` or today.
+pub(super) fn recent_window(shared: &SharedArgs, today: IsoDate) -> SharedArgs {
+    let end = shared.until.map_or(today, DateBound::day);
+    let start = end.checked_add_days(-29).map(DateBound::from);
+    let since = match (shared.since, start) {
+        (Some(since), Some(start)) => Some(since.max(start)),
+        (since, start) => since.or(start),
     };
     SharedArgs {
         since,
-        until: Some(end),
+        until: Some(end.into()),
         ..shared.clone()
     }
 }
 
 pub(super) fn select(
-    rows: Vec<AllRow>,
-    recent: &[AllRow],
+    rows: Vec<ReportRow>,
+    recent: &[ReportRow],
     shared: &SharedArgs,
     by_directory: bool,
-) -> Vec<AllRow> {
+) -> Vec<ReportRow> {
     let cost: f64 = rows.iter().map(|row| row.total_cost).sum();
     let tokens: u128 = rows.iter().map(|row| u128::from(row.total_tokens)).sum();
     let recent_cost: f64 = recent.iter().map(|row| row.total_cost).sum();
@@ -57,7 +63,7 @@ pub(super) fn select(
         let pinned = shared.project.is_some()
             || cwd.as_deref() == Some(row.period.as_str())
             || row.period == "Unknown project"
-            || row.period == super::codex::RESTORED_PROJECT_LABEL
+            || row.period == codex::projects::RESTORED_PROJECT_LABEL
             || row
                 .model_breakdowns
                 .iter()
@@ -65,7 +71,7 @@ pub(super) fn select(
         if significant || active || pinned {
             visible.push(row);
         } else {
-            other.add(row);
+            add_to_other(&mut other, row);
             hidden += 1;
         }
     }
@@ -73,6 +79,19 @@ pub(super) fn select(
         visible.push(other.into_row(format!("Other projects ({hidden})")));
     }
     visible
+}
+
+/// Folds a project into the Other row through its per-agent breakdowns, which
+/// sum to the project's totals.
+fn add_to_other(other: &mut AllAccumulator, row: ReportRow) {
+    match row {
+        ReportRow::Source(source) => other.add(source),
+        ReportRow::Period(period) => {
+            for source in period.agent_breakdowns {
+                other.add(source);
+            }
+        }
+    }
 }
 
 fn share(value: f64, total: f64, threshold: f64) -> bool {
@@ -86,24 +105,27 @@ fn token_share(value: u64, total: u128, denominator: u128) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ccusage_adapter_common::rows::{RowUsage, SourceRow};
     use crate::ModelBreakdown;
 
-    fn row(name: &str, cost: f64, tokens: u64) -> AllRow {
-        AllRow {
-            period: name.into(),
+    fn row(name: &str, cost: f64, tokens: u64) -> ReportRow {
+        let mut project = AllAccumulator::default();
+        project.add(SourceRow {
             agent: "test",
-            models_used: vec![],
-            input_tokens: tokens,
-            output_tokens: 0,
-            cache_creation_tokens: 0,
-            cache_read_tokens: 0,
-            total_tokens: tokens,
-            total_cost: cost,
             metadata: None,
-            metadata_agents: None,
-            agent_breakdowns: None,
-            model_breakdowns: vec![],
-        }
+            usage: RowUsage {
+                period: name.into(),
+                models_used: vec![],
+                input_tokens: tokens,
+                output_tokens: 0,
+                cache_creation_tokens: 0,
+                cache_read_tokens: 0,
+                total_tokens: tokens,
+                total_cost: cost,
+                model_breakdowns: vec![],
+            },
+        });
+        project.into_row(name.into())
     }
 
     #[test]
@@ -176,7 +198,7 @@ mod tests {
         let rows = vec![
             row("large", 1000000.0, 1000000000),
             row("Unknown project", 0.0, 1),
-            row(super::super::codex::RESTORED_PROJECT_LABEL, 0.0, 1),
+            row(codex::projects::RESTORED_PROJECT_LABEL, 0.0, 1),
             unpriced,
         ];
         assert_eq!(
@@ -212,21 +234,21 @@ mod tests {
 
     #[test]
     fn recent_window_respects_selected_dates_and_calendar_days() {
+        let date = |value| DateBound::parse(value).unwrap();
         let shared = SharedArgs {
-            since: Some("20260201".into()),
-            until: Some("20260310".into()),
-            timezone: Some("America/New_York".into()),
+            since: Some(date("20260201")),
+            until: Some(date("20260310")),
             ..SharedArgs::with_defaults()
         };
-        let window = recent_window(&shared, TimestampMs::UNIX_EPOCH);
-        assert_eq!(window.since.as_deref(), Some("20260209"));
+        let window = recent_window(&shared, IsoDate::parse("2000-01-01").unwrap());
+        assert_eq!(window.since, Some(date("20260209")));
         assert_eq!(window.until, shared.until);
         let shared = SharedArgs {
-            since: Some("20260305".into()),
+            since: Some(date("20260305")),
             ..shared
         };
         assert_eq!(
-            recent_window(&shared, TimestampMs::UNIX_EPOCH).since,
+            recent_window(&shared, IsoDate::parse("2000-01-01").unwrap()).since,
             shared.since
         );
     }
@@ -234,11 +256,14 @@ mod tests {
     #[test]
     fn current_date_uses_the_report_timezone() {
         let shared = SharedArgs {
-            timezone: Some("Pacific/Kiritimati".into()),
+            timezone: Some("Pacific/Kiritimati".parse().unwrap()),
+            clock: ccusage_core::cli::ReportClock::Fixed(
+                "2026-01-01T15:00:00Z".parse().unwrap(),
+            ),
             ..SharedArgs::with_defaults()
         };
-        let window = recent_window(&shared, parse_ts_timestamp("2026-01-01T15:00:00Z").unwrap());
-        assert_eq!(window.until.as_deref(), Some("20260102"));
-        assert_eq!(window.since.as_deref(), Some("20251204"));
+        let window = recent_window(&shared, today(&shared));
+        assert_eq!(window.until, DateBound::parse("20260102"));
+        assert_eq!(window.since, DateBound::parse("20251204"));
     }
 }

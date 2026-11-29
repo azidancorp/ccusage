@@ -168,7 +168,7 @@ fn projects_report_restores_deleted_children_with_recorded_claude_context() {
         fixture.root(),
         &[
             "projects",
-            "--project",
+            "--directory",
             missing.to_str().unwrap(),
             "--since",
             "20260920",
@@ -333,7 +333,7 @@ fn projects_report_groups_repository_subdirectories_by_default() {
     let scoped = report(
         &fixture,
         fixture.root(),
-        &["projects", "--project", nested.to_str().unwrap(), "--json"],
+        &["projects", "--directory", nested.to_str().unwrap(), "--json"],
     );
     assert_eq!(scoped["projects"].as_array().unwrap().len(), 1);
     assert_eq!(scoped["totals"]["totalTokens"], 22);
@@ -487,7 +487,7 @@ fn projects_report_keeps_date_config_and_project_filter_and_hides_costs() {
     let output = report(
         &fixture,
         &fixture.path("project with spaces"),
-        &["projects", "--project", ".", "--no-cost", "--json"],
+        &["projects", "--directory", ".", "--no-cost", "--json"],
     );
     assert_eq!(output["totals"]["totalTokens"], 40);
     assert!(output["totals"].get("totalCost").is_none());
@@ -652,13 +652,13 @@ fn snapshots_projects_json_and_table_layouts() {
 fn project_shortcuts_match_explicit_reports_and_filter_real_source_records() {
     let fixture = project_fixture();
     let project = fixture.path("project with spaces");
-    let expected = report(&fixture, &project, &["monthly", "--project", ".", "--json"]);
+    let expected = report(&fixture, &project, &["monthly", "--directory", ".", "--json"]);
     assert_eq!(expected["totals"]["totalTokens"], 40);
 
     for args in [
         vec![".", "--json"],
-        vec!["--project", ".", "--json"],
-        vec!["-p", ".", "--json"],
+        vec!["--directory", ".", "--json"],
+        vec!["--directory=.", "--json"],
         vec![project.to_str().unwrap(), "--json"],
     ] {
         assert_eq!(report(&fixture, &project, &args), expected);
@@ -677,7 +677,7 @@ fn project_shortcuts_preserve_tables_and_multiple_report_sections() {
     let project = fixture.path("project with spaces");
     assert_eq!(
         text_output(&fixture, &project, &["."]),
-        text_output(&fixture, &project, &["monthly", "--project", "."])
+        text_output(&fixture, &project, &["monthly", "--directory", "."])
     );
     assert_eq!(
         report(
@@ -690,7 +690,7 @@ fn project_shortcuts_preserve_tables_and_multiple_report_sections() {
             &project,
             &[
                 "monthly",
-                "--project",
+                "--directory",
                 ".",
                 "--sections",
                 "daily,session",
@@ -708,22 +708,22 @@ fn project_shortcuts_preserve_config_defaults_and_validation() {
     let config = fixture.write_file(
         "config.json",
         r#"{
-        "commands": { "daily": { "json": true, "until": "2026-09-18" } }
+        "commands": { "monthly": { "json": true, "until": "2026-09-18" } }
     }"#,
     );
-    for prefix in [vec!["."], vec!["--project", "."]] {
+    for prefix in [vec!["."], vec!["--directory", "."]] {
         let mut args = prefix;
         args.extend(["--config", config.to_str().unwrap()]);
         let actual = report(&fixture, &project, &args);
         assert_eq!(actual["totals"]["totalTokens"], 0);
     }
     let _ = fixture.write_file("config.json", r#"{ "pi": { "stores": "invalid" } }"#);
-    for prefix in [vec!["."], vec!["--project", "."]] {
+    for prefix in [vec!["."], vec!["--directory", "."]] {
         let mut args = prefix;
         args.extend(["--config", config.to_str().unwrap()]);
         let output = run(&fixture, &project, &args);
         assert_eq!(output.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&output.stderr).contains("pi.stores must be an array"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("pi.stores: invalid type"));
     }
 }
 
@@ -780,7 +780,7 @@ fn project_directory_symlinks_resolve_to_the_recorded_directory() {
     std::os::unix::fs::symlink(&project, fixture.path("linked-project")).unwrap();
     assert_eq!(
         report(&fixture, fixture.root(), &["./linked-project", "--json"]),
-        report(&fixture, &project, &["--project", ".", "--json"])
+        report(&fixture, &project, &["--directory", ".", "--json"])
     );
 }
 

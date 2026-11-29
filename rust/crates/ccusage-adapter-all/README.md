@@ -1,52 +1,13 @@
 # ccusage-adapter-all
 
-The unified `ccusage` report: it loads every agent adapter and merges their rows
-into one table or JSON document.
+Unified reports. Keep source adapters independent of each other.
 
-## Owns
-
-- `loader.rs` — per-agent loading, the agent selection the CLI asks for, and the
-  merge into shared rows.
-- `report.rs` — the unified row and total shapes.
-- `types.rs` — the accumulators the merge needs.
-- `projects.rs` — project identity, cross-agent project grouping, and source loading for `ccusage projects`.
-- `projects/visibility.rs` — table significance, recent activity, pinned rows, and the Other aggregate. JSON retains every project.
-
-This is the only crate that depends on all 17 adapters, which keeps the adapters
-themselves independent of each other.
-
-## Public surface
-
-- `run`
-- `run_projects`
-
-## Depends on
-
-- `ccusage-adapter-amp`
-- `ccusage-adapter-antigravity`
-- `ccusage-adapter-claude`
-- `ccusage-adapter-codebuff`
-- `ccusage-adapter-codex`
-- `ccusage-adapter-common`
-- `ccusage-adapter-copilot`
-- `ccusage-adapter-droid`
-- `ccusage-adapter-gemini`
-- `ccusage-adapter-goose`
-- `ccusage-adapter-grok`
-- `ccusage-adapter-hermes`
-- `ccusage-adapter-kilo`
-- `ccusage-adapter-kimi`
-- `ccusage-adapter-openclaw`
-- `ccusage-adapter-opencode`
-- `ccusage-adapter-pi`
-- `ccusage-adapter-qwen`
-- `ccusage-adapter-zcode`
-- `ccusage-cli`
-- `ccusage-core`
-- `serde`
-- `serde_json`
+Personal branch: `projects.rs` (`run_projects`) groups usage across agents by Git
+checkout for `ccusage projects`, and `projects/visibility.rs` folds insignificant
+projects into an Other row. Sources hand it entries through
+`UsageSource::load_project_entries`; Codex groups by session `cwd` natively.
 
 ## Build layer
 
-Built in the `adapters` Crane artifact layer; the layer compiles all adapters in one Cargo invocation, so they build concurrently. Because it depends on every adapter, a change to any adapter also
-recompiles this crate.
+Built in the `adapters` Crane layer. A change to any source adapter recompiles
+this crate.

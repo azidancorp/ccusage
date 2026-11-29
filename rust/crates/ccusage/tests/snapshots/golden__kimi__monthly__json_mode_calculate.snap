@@ -1,0 +1,127 @@
+---
+source: crates/ccusage/tests/golden/mod.rs
+assertion_line: 330
+description: COLUMNS=200 ccusage kimi monthly --offline --json --mode calculate
+---
+exit: 0
+--- stdout ---
+{
+  "monthly": [
+    {
+      "cacheCreationTokens": 1520,
+      "cacheReadTokens": 69000,
+      "inputTokens": 14861,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 600,
+          "cacheReadTokens": 21000,
+          "cost": 0.03465,
+          "inputTokens": 2700,
+          "modelName": "claude-sonnet-4-20250514",
+          "outputTokens": 1200
+        },
+        {
+          "cacheCreationTokens": 20,
+          "cacheReadTokens": 31000,
+          "cost": 0.010135000000000002,
+          "inputTokens": 7650,
+          "modelName": "kimi-for-coding",
+          "outputTokens": 810
+        },
+        {
+          "cacheCreationTokens": 900,
+          "cacheReadTokens": 17000,
+          "cost": 0.0082941,
+          "inputTokens": 4511,
+          "modelName": "kimi-k2-thinking",
+          "outputTokens": 999
+        }
+      ],
+      "modelsUsed": [
+        "kimi-k2-thinking",
+        "kimi-for-coding",
+        "claude-sonnet-4-20250514"
+      ],
+      "month": "2025-12",
+      "outputTokens": 3009,
+      "totalCost": 0.0530791,
+      "totalTokens": 88390
+    },
+    {
+      "cacheCreationTokens": 50,
+      "cacheReadTokens": 6000,
+      "inputTokens": 1400,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 50,
+          "cacheReadTokens": 6000,
+          "cost": 0.0022724999999999998,
+          "inputTokens": 1000,
+          "modelName": "kimi-for-coding",
+          "outputTokens": 345
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.000185,
+          "inputTokens": 100,
+          "modelName": "kimi-k2-thinking",
+          "outputTokens": 50
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.0,
+          "inputTokens": 300,
+          "missingPricing": true,
+          "modelName": "kimi-mystery-1",
+          "outputTokens": 70
+        }
+      ],
+      "modelsUsed": [
+        "kimi-mystery-1",
+        "kimi-k2-thinking",
+        "kimi-for-coding"
+      ],
+      "month": "2026-01",
+      "outputTokens": 465,
+      "totalCost": 0.0024574999999999996,
+      "totalTokens": 8597
+    },
+    {
+      "cacheCreationTokens": 0,
+      "cacheReadTokens": 2000,
+      "inputTokens": 1000,
+      "modelBreakdowns": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 2000,
+          "cost": 0.00327,
+          "inputTokens": 1000,
+          "modelName": "kimi-for-coding",
+          "outputTokens": 500
+        }
+      ],
+      "modelsUsed": [
+        "kimi-for-coding"
+      ],
+      "month": "2026-04",
+      "outputTokens": 500,
+      "totalCost": 0.00327,
+      "totalTokens": 3500
+    }
+  ],
+  "totals": {
+    "cacheCreationTokens": 1570,
+    "cacheReadTokens": 77000,
+    "inputTokens": 17261,
+    "outputTokens": 3974,
+    "totalCost": 0.0588066,
+    "totalTokens": 100487,
+    "unpricedModels": [
+      "kimi-mystery-1"
+    ]
+  }
+}
+
+--- stderr ---

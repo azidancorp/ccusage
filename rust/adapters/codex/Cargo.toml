@@ -13,8 +13,12 @@ memchr.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-zstd.workspace = true
+smallvec.workspace = true
 
 [dev-dependencies]
+zstd.workspace = true
 ccusage-test-support.workspace = true
 insta.workspace = true
+
+[lints]
+workspace = true

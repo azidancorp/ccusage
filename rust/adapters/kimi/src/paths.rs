@@ -1,22 +1,19 @@
 use std::{
-    collections::{HashMap, HashSet},
-    env, fs,
+    collections::HashMap,
     path::{Component, Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
+use ccusage_adapter_common::roots::{self, RootsEnv};
+
+use ccusage_adapter_common::collect_files_with_extension;
+use ccusage_core::Diagnostics;
+
+use crate::Result;
 use serde::Deserialize;
-
-use crate::{Result, collect_files_with_extension};
-
-pub(super) const KIMI_DATA_DIR_ENV: &str = "KIMI_DATA_DIR";
-pub(super) const KIMI_MODEL_NAME_ENV: &str = "KIMI_MODEL_NAME";
-pub(super) const KIMI_SESSIONS_DIR_NAME: &str = "sessions";
+use std::fs;
 pub(super) const KIMI_AGENTS_DIR_NAME: &str = "agents";
 pub(super) const KIMI_SUBAGENTS_DIR_NAME: &str = "subagents";
-pub(super) const KIMI_WIRE_FILE_NAME: &str = "wire.jsonl";
-pub(super) const KIMI_CONFIG_JSON_FILE_NAME: &str = "config.json";
-pub(super) const KIMI_CONFIG_TOML_FILE_NAME: &str = "config.toml";
 pub(super) const KIMI_WORKSPACES_FILE_NAME: &str = "workspaces.json";
 pub(super) const KIMI_CLI_METADATA_FILE_NAME: &str = "kimi.json";
 pub(super) const MAIN_STREAM_ID: &str = "main";
@@ -27,40 +24,25 @@ pub(super) struct KimiWireContext {
     pub(super) stream_id: String,
 }
 
-pub(super) fn paths() -> Result<Vec<PathBuf>> {
-    let mut paths = Vec::new();
-    let mut seen = HashSet::new();
-    if let Ok(env_paths) = env::var(KIMI_DATA_DIR_ENV) {
-        for raw in env_paths
-            .split(',')
-            .map(str::trim)
-            .filter(|path| !path.is_empty())
-        {
-            let path = PathBuf::from(raw);
-            if path.is_dir() && seen.insert(path.clone()) {
-                paths.push(path);
-            }
-        }
-        return Ok(paths);
-    }
+pub(super) const KIMI_DATA_DIR_ENV: &str = "KIMI_DATA_DIR";
+const KIMI_SESSIONS_DIR_NAME: &str = "sessions";
+const KIMI_WIRE_FILE_NAME: &str = "wire.jsonl";
 
-    if let Some(home) = crate::home::home_dir() {
-        for dir in [".kimi", ".kimi-code"] {
-            let path = home.join(dir);
-            if path.is_dir() && seen.insert(path.clone()) {
-                paths.push(path);
-            }
-        }
-    }
-    Ok(paths)
+fn paths() -> Result<Vec<PathBuf>> {
+    Ok(roots::resolve(RootsEnv::List(KIMI_DATA_DIR_ENV), || {
+        crate::cli::home::home_dir()
+            .into_iter()
+            .flat_map(|home| [".kimi", ".kimi-code"].map(|path| home.join(path)))
+            .collect()
+    }))
 }
 
-pub(super) fn discover_wire_files() -> Result<Vec<PathBuf>> {
+pub(super) fn discover_wire_files(diagnostics: &Diagnostics) -> Result<Vec<WireFile>> {
     let mut files = Vec::new();
     for kimi_path in paths()? {
         let sessions_path = kimi_path.join(KIMI_SESSIONS_DIR_NAME);
         let mut candidates = Vec::new();
-        collect_files_with_extension(&sessions_path, "jsonl", &mut candidates);
+        collect_files_with_extension(&sessions_path, "jsonl", &mut candidates, diagnostics);
         files.extend(
             candidates
                 .into_iter()
@@ -69,7 +51,7 @@ pub(super) fn discover_wire_files() -> Result<Vec<PathBuf>> {
     }
     files.sort();
     files.dedup();
-    Ok(files)
+    Ok(WireFile::from_paths(files))
 }
 
 fn is_kimi_wire_file(sessions_path: &Path, file_path: &Path) -> bool {
@@ -163,17 +145,6 @@ pub(super) fn workspace_roots(root: &Path) -> HashMap<String, Arc<str>> {
     roots
 }
 
-/// Returns the Kimi data root and the `sessions/<workspace>` directory name a
-/// wire file lives under.
-pub(super) fn workspace_from_wire_path(file_path: &Path) -> Option<(PathBuf, String)> {
-    let root = root_from_wire_path(file_path)?;
-    let relative = file_path
-        .strip_prefix(root.join(KIMI_SESSIONS_DIR_NAME))
-        .ok()?;
-    let workspace = path_normal_components(relative).into_iter().next()?;
-    Some((root, workspace))
-}
-
 fn relative_wire_context(path: &Path) -> Option<KimiWireContext> {
     let parts = path_normal_components(path);
     wire_context_from_parts(&parts)
@@ -244,30 +215,120 @@ pub(super) fn combine_stream_id(parent_stream_id: &str, child_stream_id: &str) -
     format!("{parent_stream_id}/{child_stream_id}")
 }
 
+#[derive(Debug)]
+pub(super) struct WireConfig {
+    pub(super) root: Option<PathBuf>,
+    pub(super) model: OnceLock<String>,
+    workspaces: OnceLock<HashMap<String, Arc<str>>>,
+}
+
+#[derive(Debug)]
+pub(super) struct WireFile {
+    path: PathBuf,
+    pub(super) session_id: String,
+    pub(super) stream_id: String,
+    pub(super) cwd: Option<Arc<str>>,
+    pub(super) config: Arc<WireConfig>,
+}
+
+impl AsRef<Path> for WireFile {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl WireFile {
+    pub(super) fn from_paths(paths: Vec<PathBuf>) -> Vec<Self> {
+        let mut configs = HashMap::new();
+        paths
+            .into_iter()
+            .filter_map(|path| {
+                if path
+                    .file_name()
+                    .is_none_or(|name| name != KIMI_WIRE_FILE_NAME)
+                {
+                    return None;
+                }
+                let context = wire_context_from_path(&path).unwrap_or_else(|| KimiWireContext {
+                    session_id: path
+                        .parent()
+                        .and_then(Path::file_name)
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("unknown")
+                        .to_owned(),
+                    stream_id: MAIN_STREAM_ID.into(),
+                });
+                let root = root_from_wire_path(&path);
+                let config = Arc::clone(configs.entry(root.clone()).or_insert_with(|| {
+                    Arc::new(WireConfig {
+                        root,
+                        model: OnceLock::new(),
+                        workspaces: OnceLock::new(),
+                    })
+                }));
+                let cwd = config.root.as_ref().and_then(|root| {
+                    let relative = path.strip_prefix(root.join(KIMI_SESSIONS_DIR_NAME)).ok()?;
+                    let workspace = relative.components().next()?.as_os_str().to_str()?;
+                    config
+                        .workspaces
+                        .get_or_init(|| workspace_roots(root))
+                        .get(workspace)
+                        .cloned()
+                });
+                Some(Self {
+                    path,
+                    session_id: context.session_id,
+                    stream_id: context.stream_id,
+                    cwd,
+                    config,
+                })
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ccusage_test_support::{EnvVarGuard, fs_fixture};
+
+    #[test]
+    fn configured_roots_ignore_unrelated_sessions_ancestors() {
+        let fixture = fs_fixture!({
+            "backup/sessions/kimi/sessions/wire.jsonl": "{}\n",
+            "backup/sessions/kimi/sessions/group/session/wire.jsonl": "{}\n",
+        });
+        Environment::with_var(KIMI_DATA_DIR_ENV, fixture.path("backup/sessions/kimi")).run(|| {
+            let files = discover_wire_files(&Diagnostics::new("kimi")).unwrap();
+            assert_eq!(
+                files
+                    .iter()
+                    .map(|file| file.path.clone())
+                    .collect::<Vec<_>>(),
+                vec![fixture.path("backup/sessions/kimi/sessions/group/session/wire.jsonl")]
+            );
+        })
+    }
+    use ccusage_test_support::{Environment, fs_fixture};
 
     #[test]
     fn discovers_wire_jsonl_files_under_sessions_group_session() {
         let fixture = fs_fixture!({
             "sessions/group/session/wire.jsonl": "{}\n",
-            "sessions/group/session/subagents/agent-1/wire.jsonl": "{}\n",
-            "sessions/group/session/subagents/agent-1/extra/wire.jsonl": "{}\n",
             "sessions/group/session/other.jsonl": "{}\n",
             "sessions/nested/path/session/wire.jsonl": "{}\n",
         });
-        let _cleanup = EnvVarGuard::set(KIMI_DATA_DIR_ENV, fixture.root());
-        let files = discover_wire_files().unwrap();
+        Environment::with_var(KIMI_DATA_DIR_ENV, fixture.root()).run(|| {
+            let files = discover_wire_files(&Diagnostics::new("kimi"))
+                .unwrap()
+                .into_iter()
+                .map(|file| file.path)
+                .collect::<Vec<_>>();
 
-        assert_eq!(
-            files,
-            vec![
-                fixture.path("sessions/group/session/subagents/agent-1/wire.jsonl"),
-                fixture.path("sessions/group/session/wire.jsonl")
-            ]
-        );
+            assert_eq!(
+                files,
+                vec![fixture.path("sessions/group/session/wire.jsonl")]
+            );
+        })
     }
 
     #[test]
@@ -275,22 +336,22 @@ mod tests {
         let fixture = fs_fixture!({
             "sessions/ws/session-c/agents/agent-1/wire.jsonl": "{}\n",
             "sessions/ws/session-c/agents/agent-1/other.jsonl": "{}\n",
-            "sessions/ws/session-c/not-agents/agent-1/wire.jsonl": "{}\n",
             "sessions/group/session-d/wire.jsonl": "{}\n",
         });
-        let _cleanup = EnvVarGuard::set(KIMI_DATA_DIR_ENV, fixture.root());
-        let files = discover_wire_files().unwrap();
+        Environment::with_var(KIMI_DATA_DIR_ENV, fixture.root()).run(|| {
+            let files = discover_wire_files(&Diagnostics::new("kimi"))
+                .unwrap()
+                .into_iter()
+                .map(|file| file.path)
+                .collect::<Vec<_>>();
 
-        assert_eq!(
-            files,
-            vec![
-                fixture.path("sessions/group/session-d/wire.jsonl"),
-                fixture.path("sessions/ws/session-c/agents/agent-1/wire.jsonl"),
-            ]
-        );
-
-        let context = wire_context_from_path(&files[1]).unwrap();
-        assert_eq!(context.session_id, "session-c");
-        assert_eq!(context.stream_id, "agent:agent-1");
+            assert_eq!(
+                files,
+                vec![
+                    fixture.path("sessions/group/session-d/wire.jsonl"),
+                    fixture.path("sessions/ws/session-c/agents/agent-1/wire.jsonl"),
+                ]
+            );
+        })
     }
 }

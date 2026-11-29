@@ -12,7 +12,7 @@ Each project has one row with its path, token counts, and total cost. The table 
 
 The table keeps a project visible when either its cost or token count reaches **0.1%** of the selected date range's total, or **1%** of the range's last 30 calendar days. Without `--until`, the recent window ends today in the report timezone. This keeps recently active projects visible even when their lifetime share is small.
 
-The current project, rows selected with `--project`, unknown or restored usage, and projects with missing pricing always remain visible. Remaining projects are combined into **Other projects (N)** at the bottom, preserving their costs, tokens, and model breakdowns in the total.
+The current project, rows selected with `--directory`, unknown or restored usage, and projects with missing pricing always remain visible. Remaining projects are combined into **Other projects (N)** at the bottom, preserving their costs, tokens, and model breakdowns in the total.
 
 ```bash
 # Expand every project row
@@ -50,7 +50,7 @@ When a source has a project identifier but no absolute working directory, it is 
 ccusage projects --since 2026-01-01 --until 2026-12-31
 
 # Projects within the current directory
-ccusage projects --project .
+ccusage projects --directory .
 
 # Lowest cost first
 ccusage projects --order asc

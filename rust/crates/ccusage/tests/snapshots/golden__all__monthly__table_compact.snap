@@ -1,0 +1,96 @@
+---
+source: crates/ccusage/tests/golden/mod.rs
+assertion_line: 330
+description: COLUMNS=120 ccusage monthly --offline --compact
+---
+exit: 0
+--- stdout ---
+┌──────────┬──────────────────────┬────────────┬───────────┬─────────────┐
+│ Month    │ Agent                │      Input │    Output │  Cost (USD) │
+├──────────┼──────────────────────┼────────────┼───────────┼─────────────┤
+│ 1970-01  │ All                  │         11 │         7 │       $0.00 │
+│          │ - ZCode              │         11 │         7 │       $0.00 │
+├──────────┼──────────────────────┼────────────┼───────────┼─────────────┤
+│ 2025-12  │ All                  │    132,543 │    30,194 │      $21.17 │
+│          │ - Amp                │      3,400 │       950 │       $0.02 │
+│          │ - Antigravity        │      3,075 │       466 │       $0.01 │
+│          │ - Claude             │      8,550 │     2,495 │       $0.36 │
+│          │ - Cline              │      6,500 │     2,050 │       $2.57 │
+│          │ - Codebuff           │      2,711 │       807 │       $0.02 │
+│          │ - Codex              │     25,496 │     3,375 │       $0.10 │
+│          │ - GitHub Copilot CLI │      7,270 │     1,825 │       $1.00 │
+│          │ - Droid              │      2,570 │       575 │       $0.05 │
+│          │ - DeepSeek Harness   │      7,730 │     1,884 │       $0.00 │
+│          │ - Gemini CLI         │      4,827 │     1,165 │       $0.02 │
+│          │ - Goose              │      4,000 │       950 │       $0.06 │
+│          │ - Grok               │      5,370 │     1,620 │       $0.22 │
+│          │ - Hermes             │      4,350 │     1,120 │       $1.26 │
+│          │ - Kilo               │      2,993 │       867 │       $2.54 │
+│          │ - Kimi               │     14,861 │     3,009 │       $0.05 │
+│          │ - OpenClaw           │      5,851 │     1,337 │       $1.48 │
+│          │ - OpenCode           │      4,637 │     1,179 │       $2.79 │
+│          │ - pi-agent           │     10,032 │     1,948 │       $8.57 │
+│          │ - Qwen               │      3,850 │     1,327 │       $0.02 │
+│          │ - ZCode              │      4,470 │     1,245 │       $0.02 │
+├──────────┼──────────────────────┼────────────┼───────────┼─────────────┤
+│ 2026-01  │ All                  │  1,131,053 │    23,671 │       $7.41 │
+│          │ - Amp                │      1,700 │       470 │       $0.00 │
+│          │ - Antigravity        │    254,341 │     2,214 │       $0.69 │
+│          │ - Claude             │      4,757 │     1,674 │       $0.60 │
+│          │ - Cline              │      2,950 │       685 │       $0.33 │
+│          │ - Codebuff           │      2,940 │       760 │       $0.01 │
+│          │ - Codex              │    105,850 │     2,523 │       $1.18 │
+│          │ - GitHub Copilot CLI │      3,820 │       486 │       $0.40 │
+│          │ - Droid              │      2,840 │       930 │       $0.02 │
+│          │ - DeepSeek Harness   │     23,090 │     1,540 │       $0.02 │
+│          │ - Gemini CLI         │    301,672 │     1,350 │       $0.81 │
+│          │ - Goose              │      2,500 │       870 │       $0.01 │
+│          │ - Grok               │    202,045 │     1,815 │       $0.40 │
+│          │ - Hermes             │      2,320 │       600 │       $0.33 │
+│          │ - Kilo               │      2,370 │       607 │       $1.46 │
+│          │ - Kimi               │      1,400 │       465 │       $0.00 │
+│          │ - OpenClaw           │      3,273 │     1,194 │       $0.34 │
+│          │ - OpenCode           │      2,549 │       407 │       $0.01 │
+│          │ - pi-agent           │      5,535 │     1,648 │       $0.55 │
+│          │ - Qwen               │    200,751 │     2,273 │       $0.23 │
+│          │ - ZCode              │      4,350 │     1,160 │       $0.01 │
+├──────────┼──────────────────────┼────────────┼───────────┼─────────────┤
+│ 2026-04  │ All                  │      1,000 │       500 │       $0.00 │
+│          │ - Kimi               │      1,000 │       500 │       $0.00 │
+├──────────┼──────────────────────┼────────────┼───────────┼─────────────┤
+│ Total    │                      │  1,264,607 │    54,372 │      $28.58 │
+└──────────┴──────────────────────┴────────────┴───────────┴─────────────┘
+
+--- stderr ---
+WARN  Missing embedded pricing for GLM-5.3; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for [openclaw] openclaw-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for [openclaw] unknown; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for [pi] pi-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for [pi] pi-mystery-2; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for amp-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for antigravity-model-77; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for antigravity-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for claude-sonnet-4-20250514; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for cline-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for codebuff-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for codex-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for copilot-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for droid-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for dsh-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for gemini-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for goose-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for grok-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for grok-unknown; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for hermes-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for kilo-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for kimi-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for model_placeholder_m499; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for mystery-model-9000; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for opencode-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for opus; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for qwen-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for unknown; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for zcode-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+
+Running in Compact Mode
+Expand terminal width to see cache metrics and total tokens

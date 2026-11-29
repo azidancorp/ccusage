@@ -7,24 +7,13 @@ const CODEX_FAST_COST_MULTIPLIER_LATEST_END_MILLIS: i64 = 1_783_674_380_097;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CodexSpeedPolicy {
-    Auto(CodexServiceTier),
+    Auto,
     Forced(CodexServiceTier),
 }
 
-impl From<CodexSpeed> for CodexSpeedPolicy {
-    fn from(speed: CodexSpeed) -> Self {
-        match speed {
-            CodexSpeed::Auto => Self::Auto(CodexServiceTier::Standard),
-            CodexSpeed::Standard => Self::Forced(CodexServiceTier::Standard),
-            CodexSpeed::Fast => Self::Forced(CodexServiceTier::Fast),
-            CodexSpeed::Flex => Self::Forced(CodexServiceTier::Flex),
-        }
-    }
-}
-
-pub fn resolve_codex_speed(requested: CodexSpeed) -> CodexSpeedPolicy {
+pub(crate) fn resolve_codex_speed(requested: CodexSpeed) -> CodexSpeedPolicy {
     match requested {
-        CodexSpeed::Auto => CodexSpeedPolicy::Auto(CodexServiceTier::Standard),
+        CodexSpeed::Auto => CodexSpeedPolicy::Auto,
         CodexSpeed::Standard => CodexSpeedPolicy::Forced(CodexServiceTier::Standard),
         CodexSpeed::Fast => CodexSpeedPolicy::Forced(CodexServiceTier::Fast),
         CodexSpeed::Flex => CodexSpeedPolicy::Forced(CodexServiceTier::Flex),
@@ -39,9 +28,8 @@ pub(crate) fn effective_service_tier(
     recorded: Option<CodexServiceTier>,
     timestamp: crate::TimestampMs,
 ) -> Option<CodexServiceTier> {
-    recorded.or_else(|| {
-        is_personal_historical_fast_window(timestamp).then_some(CodexServiceTier::Fast)
-    })
+    recorded
+        .or_else(|| is_personal_historical_fast_window(timestamp).then_some(CodexServiceTier::Fast))
 }
 
 pub(crate) fn is_personal_historical_fast_window(timestamp: crate::TimestampMs) -> bool {

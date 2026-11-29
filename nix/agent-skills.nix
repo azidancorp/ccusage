@@ -1,16 +1,12 @@
 { inputs, lib, ... }:
-let
-  root = ./..;
-in
 {
   perSystem =
-    { system, ... }:
+    { pkgs, ... }:
     let
-      pkgs = import inputs.nixpkgs { inherit system; };
       agentLib = inputs.agent-skills.lib.agent-skills;
-      localSkills = inputs.nix-filter {
-        inherit root;
-        include = [ ".agents/skills" ];
+      localSkills = lib.fileset.toSource {
+        root = ./..;
+        fileset = ../.agents/skills;
       };
       sources = {
         local = {
