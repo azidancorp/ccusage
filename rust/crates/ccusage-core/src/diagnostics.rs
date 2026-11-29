@@ -418,3 +418,156 @@ fn counted(count: u64, noun: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Personal: a serializable copy of recorded diagnostics, so the usage caches
+/// can replay the warnings of a load they serve from disk.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct DiagnosticsSnapshot {
+    notes: Vec<(PathBuf, String)>,
+    kinds: Vec<KindSnapshot>,
+    skipped_stale: bool,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct KindSnapshot {
+    kind: usize,
+    units: Vec<(PathBuf, bool, Vec<(Option<String>, IdentitySnapshot)>)>,
+    samples: Vec<SkipSnapshot>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+enum IdentitySnapshot {
+    Line(u32),
+    Row(String),
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct SkipSnapshot {
+    unit: PathBuf,
+    line: Option<u32>,
+    row_id: Option<String>,
+    table: Option<String>,
+    detail: String,
+}
+
+impl IdentitySnapshot {
+    fn from_identity(identity: &RecordIdentity) -> Self {
+        match identity {
+            RecordIdentity::Line(line) => Self::Line(*line),
+            RecordIdentity::Row(row) => Self::Row(row.to_string()),
+        }
+    }
+
+    fn into_identity(self) -> RecordIdentity {
+        match self {
+            Self::Line(line) => RecordIdentity::Line(line),
+            Self::Row(row) => RecordIdentity::Row(Arc::from(row)),
+        }
+    }
+}
+
+/// Table labels are `&'static str`; restored ones are interned once each.
+fn intern_table(table: Option<String>) -> Option<&'static str> {
+    static TABLES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let table = table?;
+    let mut tables = TABLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(existing) = tables.get(table.as_str()) {
+        return Some(existing);
+    }
+    let leaked: &'static str = Box::leak(table.into_boxed_str());
+    tables.insert(leaked);
+    Some(leaked)
+}
+
+impl Diagnostics {
+    /// Personal: everything recorded so far, for a usage cache entry.
+    pub fn snapshot(&self) -> DiagnosticsSnapshot {
+        let state = self.state();
+        DiagnosticsSnapshot {
+            notes: state
+                .notes
+                .iter()
+                .map(|(unit, note)| (unit.clone(), note.clone()))
+                .collect(),
+            kinds: state
+                .tallies
+                .iter()
+                .enumerate()
+                .filter(|(_, tally)| !tally.units.is_empty() || !tally.samples.is_empty())
+                .map(|(kind, tally)| KindSnapshot {
+                    kind,
+                    units: tally
+                        .units
+                        .iter()
+                        .map(|(unit, skips)| {
+                            (
+                                unit.clone(),
+                                skips.whole,
+                                skips
+                                    .records
+                                    .iter()
+                                    .map(|(table, identity)| {
+                                        (
+                                            table.map(str::to_string),
+                                            IdentitySnapshot::from_identity(identity),
+                                        )
+                                    })
+                                    .collect(),
+                            )
+                        })
+                        .collect(),
+                    samples: tally
+                        .samples
+                        .iter()
+                        .map(|skip| SkipSnapshot {
+                            unit: skip.unit.clone(),
+                            line: skip.line,
+                            row_id: skip.row_id.as_deref().map(str::to_string),
+                            table: skip.table.map(str::to_string),
+                            detail: skip.detail.clone(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+            skipped_stale: state.skipped_stale,
+        }
+    }
+
+    /// Personal: records a snapshot as if its skips happened in this load.
+    pub fn restore(&self, snapshot: &DiagnosticsSnapshot) {
+        let restored = Self::new(self.source);
+        {
+            let mut state = restored.state();
+            state.notes = snapshot.notes.iter().cloned().collect();
+            state.skipped_stale = snapshot.skipped_stale;
+            for kind in &snapshot.kinds {
+                let Some(&skip_kind) = SkipKind::ALL.get(kind.kind) else {
+                    continue;
+                };
+                let tally = &mut state.tallies[kind.kind];
+                for (unit, whole, records) in &kind.units {
+                    let skips = tally.units.entry(unit.clone()).or_default();
+                    skips.whole |= whole;
+                    for (table, identity) in records {
+                        skips
+                            .records
+                            .insert((intern_table(table.clone()), identity.clone().into_identity()));
+                    }
+                }
+                tally.samples = kind
+                    .samples
+                    .iter()
+                    .map(|sample| Skip {
+                        unit: sample.unit.clone(),
+                        line: sample.line,
+                        row_id: sample.row_id.as_deref().map(Arc::from),
+                        table: intern_table(sample.table.clone()),
+                        kind: skip_kind,
+                        detail: sample.detail.clone(),
+                    })
+                    .collect();
+            }
+        }
+        self.merge(&restored);
+    }
+}

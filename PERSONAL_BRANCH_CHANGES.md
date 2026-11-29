@@ -194,10 +194,29 @@ fallback), `paths.rs` (no configured tier).
 
 Origins: `bdd51021` and `0b90dd79`.
 
-Status 2026-11-29: only the pricing JSON cache and the shared helper
-(`rust/adapters/common/src/cache.rs`) survive the upstream merge. The usage
-caches below are not wired into upstream's new loaders yet; restore them from
-the pre-merge history or retire this section.
+Status 2026-11-29 (after the upstream adapter rewrite):
+
+- Usage caches are opt-in: `ccusage_core::usage_cache::enable()` is called by
+  the `ccusage` binary, so library tests never touch the user's cache. CLI
+  tests run with an isolated `XDG_CACHE_HOME`.
+- Codex: `rust/adapters/codex/src/file_cache.rs` caches each rollout read
+  (events, session metadata, compaction history, diagnostics) under the file's
+  size and mtime plus a fingerprint of the read's inputs (sessions dir,
+  fork-replay parent usage/child id, metadata and compaction modes). Only new
+  or changed rollouts are re-read; dedupe, replay settlement, grouping and
+  pricing still run every time. File `codex-file-events-personal-v1.json`;
+  bump `CACHE_VERSION` when parser output can change. Measured: `codex daily`
+  0.7s warm vs ~36s, identical output.
+- OpenCode: `load_linked_entries_with_cache` (common `cache.rs`) caches the
+  priced entries keyed on the database, its WAL and legacy message files,
+  every cost-affecting shared option, the executable, and fetched pricing
+  files when online. Discriminator `opencode-entries-personal-v1`.
+- Both replay the original load's warnings through
+  `Diagnostics::snapshot`/`restore` (`ccusage-core/src/diagnostics.rs`).
+- Not restored: Claude summary caching and the all-agent row cache. Claude
+  (~3-8s uncached) is now the slowest source of a unified report.
+
+The bullets below describe the pre-merge design and are kept for reference.
 
 - Keep the shared Rust usage-cache helper in
   `rust/adapters/common/src/cache.rs`.

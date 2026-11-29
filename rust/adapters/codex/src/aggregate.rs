@@ -205,6 +205,7 @@ fn aggregate_planned(
         aggregate_files_with_dedupe(&run, &seen)?;
         file_offset += files.len();
     }
+    crate::file_cache::flush();
     seen.fold(shared, kind, WeekDay::Monday)
 }
 
@@ -320,6 +321,7 @@ fn aggregate_discovered(
             ))?;
         }
     }
+    crate::file_cache::flush();
     seen.fold(shared, kind, start_of_week)
         .map(|groups| (groups, detected))
 }

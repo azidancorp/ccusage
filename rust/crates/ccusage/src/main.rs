@@ -27,6 +27,7 @@ fn main() -> Result<ExitCode> {
     }
     install_embedded_snapshots();
     pricing::set_json_fetcher(http::fetch_json);
+    ccusage_core::usage_cache::enable();
     let command = match cli::parse() {
         Ok(Some(command)) => command,
         Ok(None) => return Ok(ExitCode::SUCCESS),

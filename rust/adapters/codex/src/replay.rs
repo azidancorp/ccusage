@@ -411,7 +411,41 @@ impl CodexSessionMetadata {
     pub(super) fn lineage_parent_id(&self) -> Option<&str> {
         self.lineage_parent_id.as_deref()
     }
+
+    /// Personal: fields for the persistent file cache (`file_cache.rs`).
+    pub(super) fn to_parts(&self) -> MetadataParts {
+        (
+            self.is_session_meta,
+            self.session_id.clone(),
+            self.parent_id.clone(),
+            self.lineage_parent_id.clone(),
+            self.timestamp,
+            self.spawned,
+        )
+    }
+
+    pub(super) fn from_parts(parts: MetadataParts) -> Self {
+        let (is_session_meta, session_id, parent_id, lineage_parent_id, timestamp, spawned) =
+            parts;
+        Self {
+            is_session_meta,
+            session_id,
+            parent_id,
+            lineage_parent_id,
+            timestamp,
+            spawned,
+        }
+    }
 }
+
+pub(super) type MetadataParts = (
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<TimestampMs>,
+    bool,
+);
 
 fn read_codex_session_metadata(
     path: &Path,

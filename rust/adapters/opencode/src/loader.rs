@@ -50,18 +50,56 @@ pub(super) fn load_entries_with_native_sessions_with_diagnostics(
     diagnostics: &Diagnostics,
 ) -> Result<Vec<LinkedEntry>> {
     let load = || {
-        Ok(load_directories(
-            &paths()?,
-            shared,
+        let directories = paths()?;
+        // Personal: reuse priced entries while the database and legacy message
+        // files are unchanged (see `ccusage_adapter_common::cache`).
+        ccusage_adapter_common::cache::load_linked_entries_with_cache(
+            "opencode",
             report_kind,
+            shared,
+            CACHE_DISCRIMINATOR,
+            &source_files(&directories, diagnostics),
+            &[],
             diagnostics,
-        ))
+            |diagnostics| {
+                Ok(load_directories(
+                    &directories,
+                    shared,
+                    report_kind,
+                    diagnostics,
+                ))
+            },
+        )
     };
     owner.run(
         crate::progress::UsageLoadAgent("OpenCode"),
         shared.json,
         load,
     )
+}
+
+/// Bump when the entries OpenCode loads for unchanged files can change.
+const CACHE_DISCRIMINATOR: &str = "opencode-entries-personal-v1";
+
+/// Every file whose state decides the loaded entries: each directory's
+/// database with its write-ahead log, and the legacy message files.
+fn source_files(directories: &[std::path::PathBuf], diagnostics: &Diagnostics) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    for directory in directories {
+        if let Some(db) = db_path(directory, diagnostics) {
+            let mut wal = db.clone().into_os_string();
+            wal.push("-wal");
+            files.push(std::path::PathBuf::from(wal));
+            files.push(db);
+        }
+        crate::collect_files_with_extension(
+            &directory.join("storage").join("message"),
+            "json",
+            &mut files,
+            diagnostics,
+        );
+    }
+    files
 }
 
 #[derive(Default)]

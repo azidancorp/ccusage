@@ -12,7 +12,7 @@ use jiff::tz::TimeZone as JiffTimeZone;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use ccusage_core::{
-    ModelBreakdown, Result, UsageSummary,
+    LoadedEntry, ModelBreakdown, Result, TimestampMs, TokenUsageRaw, UsageSummary,
     cli::{AgentReportKind, SharedArgs},
 };
 
@@ -316,7 +316,16 @@ fn stable_shared_options(shared: &SharedArgs) -> String {
     )
 }
 
+/// Path of a named file in the usage cache directory, or `None` when there is
+/// no cache directory (tests without `XDG_CACHE_HOME`, or no home directory).
+pub fn usage_cache_path(name: &str) -> Option<PathBuf> {
+    usage_cache_dir().map(|dir| dir.join(name))
+}
+
 fn usage_cache_dir() -> Option<PathBuf> {
+    if !ccusage_core::usage_cache::enabled() {
+        return None;
+    }
     #[cfg(test)]
     let _ = ccusage_core::cli::environment::Environment::current().var_os("XDG_CACHE_HOME")?;
 
@@ -541,6 +550,7 @@ mod tests {
 
     #[test]
     fn source_value_cache_key_changes_with_model_aliases() {
+        ccusage_core::usage_cache::enable();
         let fixture = ccusage_test_support::Fixture::new();
         let shared = SharedArgs {
             timezone: Some(ccusage_core::cli::ReportTimezone::UTC),
@@ -577,6 +587,7 @@ mod tests {
 
     #[test]
     fn source_value_cache_reuses_rows_until_signature_changes() {
+        ccusage_core::usage_cache::enable();
         let fixture = ccusage_test_support::Fixture::new();
         ccusage_test_support::Environment::with_var("XDG_CACHE_HOME", fixture.root()).run(|| {
             let shared = SharedArgs {
@@ -637,6 +648,7 @@ mod tests {
 
     #[test]
     fn file_rows_cache_reloads_only_changed_files() {
+        ccusage_core::usage_cache::enable();
         let cache_fixture = ccusage_test_support::Fixture::new();
         ccusage_test_support::Environment::with_var("XDG_CACHE_HOME", cache_fixture.root()).run(
             || {
@@ -674,5 +686,192 @@ mod tests {
                 assert_eq!(load_counts.get(b.to_string_lossy().as_ref()), Some(&2));
             },
         );
+    }
+}
+
+/// Personal: an entry plus an optional linked session id (OpenCode's
+/// `claude-agent` rows carry the Claude Code session they ran in).
+pub type LinkedEntry = (LoadedEntry, Option<std::sync::Arc<str>>);
+
+/// Personal: loads a source's priced entries through the usage cache. The
+/// cache file is keyed on the report kind and every cost-affecting shared
+/// option; the stored signature covers `files`, `extra_values`, the running
+/// executable (embedded pricing) and, online, the fetched pricing files.
+/// The load's diagnostics are stored with the entries and replayed on a hit.
+#[allow(clippy::too_many_arguments)]
+pub fn load_linked_entries_with_cache(
+    agent: &str,
+    kind: AgentReportKind,
+    shared: &SharedArgs,
+    cache_discriminator: &str,
+    files: &[PathBuf],
+    extra_values: &[String],
+    diagnostics: &ccusage_core::Diagnostics,
+    load: impl FnOnce(&ccusage_core::Diagnostics) -> Result<Vec<LinkedEntry>>,
+) -> Result<Vec<LinkedEntry>> {
+    let mut extras = extra_values.to_vec();
+    extras.extend(pricing_inputs(shared));
+    let signature = create_file_state_signature(files, &extras);
+    let (entries, snapshot) = load_source_value_with_cache(
+        agent,
+        kind,
+        shared,
+        cache_discriminator,
+        &signature,
+        || {
+            let local = diagnostics.isolated();
+            let entries = load(&local)?;
+            Ok((
+                entries.iter().map(CachedEntry::from_linked).collect::<Vec<_>>(),
+                local.snapshot(),
+            ))
+        },
+    )?;
+    diagnostics.restore(&snapshot);
+    Ok(entries.into_iter().map(CachedEntry::into_linked).collect())
+}
+
+/// What decides the costs stored in cached entries besides the source files.
+fn pricing_inputs(shared: &SharedArgs) -> Vec<String> {
+    let mut values = Vec::new();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(state) = file_state(&exe)
+    {
+        values.push(format!(
+            "exe|{}|{}|{}",
+            state.size, state.modified_secs, state.modified_nanos
+        ));
+    }
+    if !shared.offline
+        && let Some(pricing_dir) = usage_cache_dir()
+            .as_deref()
+            .and_then(Path::parent)
+            .map(|dir| dir.join("pricing"))
+        && let Ok(entries) = fs::read_dir(pricing_dir)
+    {
+        for entry in entries.flatten() {
+            if let Some(state) = file_state(&entry.path()) {
+                values.push(format!(
+                    "pricing|{}|{}|{}|{}",
+                    entry.path().display(),
+                    state.size,
+                    state.modified_secs,
+                    state.modified_nanos
+                ));
+            }
+        }
+    }
+    values
+}
+
+#[derive(Serialize, Deserialize)]
+struct CachedEntry {
+    u: [u64; 4],
+    speed: Option<bool>,
+    cc: Option<[u64; 2]>,
+    message_id: Option<String>,
+    version: Option<String>,
+    recorded_cost: Option<u64>,
+    t: i64,
+    date: (i32, u32, u32),
+    project: String,
+    session_id: String,
+    project_path: String,
+    cwd: Option<String>,
+    cost: u64,
+    extra_total_tokens: u64,
+    credits: Option<u64>,
+    message_count: Option<u64>,
+    model: Option<String>,
+    reset: Option<i64>,
+    missing_pricing_model: Option<String>,
+    estimated_pricing: bool,
+    stored_cost: Option<u64>,
+    linked: Option<String>,
+}
+
+impl CachedEntry {
+    fn from_linked((entry, linked): &LinkedEntry) -> Self {
+        let usage = &entry.usage;
+        Self {
+            u: [
+                usage.input_tokens,
+                usage.output_tokens,
+                usage.cache_creation_input_tokens,
+                usage.cache_read_input_tokens,
+            ],
+            speed: usage
+                .speed
+                .map(|speed| matches!(speed, ccusage_core::Speed::Fast)),
+            cc: usage.cache_creation.map(|split| {
+                let one_hour = split.one_hour_tokens();
+                let total = TokenUsageRaw {
+                    cache_creation: Some(split),
+                    ..TokenUsageRaw::default()
+                }
+                .cache_creation_token_count();
+                [total.saturating_sub(one_hour), one_hour]
+            }),
+            message_id: entry.message_id.clone(),
+            version: entry.version.clone(),
+            recorded_cost: entry.recorded_cost.map(f64::to_bits),
+            t: entry.timestamp.as_millis(),
+            date: entry.date.parts(),
+            project: entry.project.to_string(),
+            session_id: entry.session_id.to_string(),
+            project_path: entry.project_path.to_string(),
+            cwd: entry.cwd.as_deref().map(str::to_string),
+            cost: entry.cost.to_bits(),
+            extra_total_tokens: entry.extra_total_tokens,
+            credits: entry.credits.map(f64::to_bits),
+            message_count: entry.message_count,
+            model: entry.model.clone(),
+            reset: entry.usage_limit_reset_time.map(TimestampMs::as_millis),
+            missing_pricing_model: entry.missing_pricing_model.clone(),
+            estimated_pricing: entry.estimated_pricing,
+            stored_cost: entry.stored_cost.map(f64::to_bits),
+            linked: linked.as_deref().map(str::to_string),
+        }
+    }
+
+    fn into_linked(self) -> LinkedEntry {
+        let entry = LoadedEntry {
+            usage: TokenUsageRaw {
+                input_tokens: self.u[0],
+                output_tokens: self.u[1],
+                cache_creation_input_tokens: self.u[2],
+                cache_read_input_tokens: self.u[3],
+                speed: self.speed.map(|fast| {
+                    if fast {
+                        ccusage_core::Speed::Fast
+                    } else {
+                        ccusage_core::Speed::Standard
+                    }
+                }),
+                cache_creation: self
+                    .cc
+                    .map(|[five, one]| ccusage_core::CacheCreationRaw::from_splits(five, one)),
+            },
+            message_id: self.message_id,
+            version: self.version,
+            recorded_cost: self.recorded_cost.map(f64::from_bits),
+            timestamp: TimestampMs::from_millis(self.t),
+            date: ccusage_core::cli::IsoDate::from_ymd(self.date.0, self.date.1, self.date.2)
+                .unwrap_or_else(|| ccusage_core::cli::IsoDate::from_epoch_days(0)),
+            project: self.project.into(),
+            session_id: self.session_id.into(),
+            project_path: self.project_path.into(),
+            cwd: self.cwd.map(Into::into),
+            cost: f64::from_bits(self.cost),
+            extra_total_tokens: self.extra_total_tokens,
+            credits: self.credits.map(f64::from_bits),
+            message_count: self.message_count,
+            model: self.model,
+            usage_limit_reset_time: self.reset.map(TimestampMs::from_millis),
+            missing_pricing_model: self.missing_pricing_model,
+            estimated_pricing: self.estimated_pricing,
+            stored_cost: self.stored_cost.map(f64::from_bits),
+        };
+        (entry, self.linked.map(Into::into))
     }
 }

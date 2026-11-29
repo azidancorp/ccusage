@@ -1320,3 +1320,43 @@ fn commandless_reports_default_to_monthly() {
         assert_eq!(rows[0]["totalTokens"], 1150);
     }
 }
+
+// Personal: the persistent per-rollout cache (`file_cache.rs`) must reproduce
+// fresh reads, replay their warnings, and follow appended usage.
+#[test]
+fn cached_rollout_reads_match_fresh_reads_replay_warnings_and_follow_appends() {
+    let rollout = "codex/sessions/2026/09/19/rollout-2026-09-19T23-22-40-01a0bb8c-c7c0-7630-9d82-860b875930f0.jsonl";
+    // A usage record cut short mid-object is a reported skip.
+    let malformed = r#"{"timestamp":"2026-09-19T23:23:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":5"#.to_string();
+    let fixture = Fixture::new();
+    fixture.write_file(
+        rollout,
+        format!("{}\n{malformed}\n", usage("2026-09-19T23:22:40.000Z", 100, 50)),
+    );
+    let args = ["codex", "daily", "--json"];
+    // `codex_command` silences warnings; this test needs them.
+    let run = |cache_dir: &str| {
+        codex_command(support::hermetic_command(fixture.root()), &fixture)
+            .args(args)
+            .env("LOG_LEVEL", "3")
+            .env("XDG_CACHE_HOME", fixture.path(cache_dir))
+            .output()
+            .unwrap()
+    };
+    let first = run("cache");
+    let cached = run("cache");
+    assert!(first.status.success());
+    assert_eq!(cached.stdout, first.stdout);
+    let first_stderr = String::from_utf8_lossy(&first.stderr).into_owned();
+    assert!(first_stderr.contains("codex: skipped"), "{first_stderr}");
+    assert_eq!(String::from_utf8_lossy(&cached.stderr), first_stderr);
+
+    let path = fixture.path(rollout);
+    let mut contents = std::fs::read_to_string(&path).unwrap();
+    contents.push_str(&usage("2026-09-19T23:30:00.000Z", 1_000, 5));
+    std::fs::write(&path, contents).unwrap();
+    let appended = run("cache");
+    let report: Value = serde_json::from_slice(&appended.stdout).unwrap();
+    assert_eq!(report["totals"]["totalTokens"], 1_155);
+    assert_eq!(appended.stdout, run("fresh-cache").stdout);
+}

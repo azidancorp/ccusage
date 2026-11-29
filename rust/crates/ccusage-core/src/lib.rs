@@ -16,6 +16,23 @@ pub mod summary;
 pub mod types;
 pub mod window;
 
+/// Personal: the persistent usage caches (`ccusage_adapter_common::cache`)
+/// are opt-in, so library tests never read or write the user's cache. The
+/// `ccusage` binary enables them at startup.
+pub mod usage_cache {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    static ENABLED: AtomicBool = AtomicBool::new(false);
+
+    pub fn enable() {
+        ENABLED.store(true, Ordering::Relaxed);
+    }
+
+    pub fn enabled() -> bool {
+        ENABLED.load(Ordering::Relaxed)
+    }
+}
+
 #[cfg(test)]
 mod test_support;
 
@@ -25,7 +42,7 @@ pub mod cli {
 
 pub use cost::{stored_cost_for_mode, sum_costs};
 pub use date_utils::*;
-pub use diagnostics::{Diagnostics, Skip, SkipKind};
+pub use diagnostics::{Diagnostics, DiagnosticsSnapshot, Skip, SkipKind};
 pub use error::{CliError, Context, Result, cli_error};
 pub use output::{
     UsageTableOptions, agent_summary_json, attach_estimated_models, attach_unpriced_models,

@@ -10,6 +10,7 @@ use ccusage_core::{
 };
 
 mod aggregate;
+mod file_cache;
 mod parser;
 mod paths;
 pub mod projects;

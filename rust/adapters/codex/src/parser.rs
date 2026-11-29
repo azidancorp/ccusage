@@ -175,7 +175,80 @@ pub(super) fn visit_codex_session_file_with_metadata(
     opened.then_some(metadata)
 }
 
+/// Personal: serves a read from the persistent file cache (`file_cache.rs`)
+/// when the file and every input shaping the read are unchanged; otherwise
+/// reads the file and caches what it produced.
 fn visit_codex_session_file_inner(
+    sessions_dir: &Path,
+    path: &Path,
+    fork_replay: Option<CodexForkReplay<'_>>,
+    compaction_history: Option<&mut HashMap<String, Option<TimestampMs>>>,
+    mut visit: impl FnMut(CodexTokenUsageEvent),
+    diagnostics: &Diagnostics,
+    first_line: Option<(&mut CodexSessionMetadata, bool)>,
+) -> bool {
+    let stop_at_fork = first_line.as_ref().map(|(_, stop)| *stop);
+    let variant = crate::file_cache::variant(
+        sessions_dir,
+        fork_replay.as_ref(),
+        compaction_history.is_some(),
+        stop_at_fork,
+    );
+    let Some(state) = crate::file_cache::current_state(path) else {
+        return read_codex_session_file(
+            sessions_dir,
+            path,
+            fork_replay,
+            compaction_history,
+            visit,
+            diagnostics,
+            first_line,
+        );
+    };
+    let read = match crate::file_cache::lookup(path, state, variant) {
+        Some(read) => {
+            diagnostics.restore(&read.diagnostics);
+            read
+        }
+        None => {
+            let mut read = crate::file_cache::CachedRead::default();
+            let mut history = compaction_history.is_some().then(HashMap::new);
+            let events = &mut read.events;
+            let local = diagnostics.isolated();
+            let opened = read_codex_session_file(
+                sessions_dir,
+                path,
+                fork_replay,
+                history.as_mut(),
+                |event| events.push(event),
+                &local,
+                stop_at_fork.map(|stop| (&mut read.metadata, stop)),
+            );
+            diagnostics.merge(&local);
+            read.diagnostics = local.snapshot();
+            read.opened = opened;
+            read.compactions = history.unwrap_or_default().into_iter().collect();
+            // A file that changed while it was read is cached on its next read.
+            if opened && crate::file_cache::current_state(path) == Some(state) {
+                crate::file_cache::insert(path, state, variant, &read);
+            }
+            read
+        }
+    };
+    if let Some((metadata, _)) = first_line {
+        *metadata = read.metadata;
+    }
+    if let Some(history) = compaction_history {
+        history.extend(read.compactions);
+    }
+    for event in read.events {
+        visit(event);
+    }
+    read.opened
+}
+
+/// Reads one rollout and returns whether it opened.
+fn read_codex_session_file(
     sessions_dir: &Path,
     path: &Path,
     fork_replay: Option<CodexForkReplay<'_>>,
