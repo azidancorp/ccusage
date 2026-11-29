@@ -518,6 +518,57 @@ filters entries before grouping. See the [project report guide](docs/guide/proje
   `codex::projects::load_project_rows`. Output lives in
   `ccusage-adapter-all/src/report/projects.rs`.
 
+## Devin CLI Source
+
+Origins: personal implementation on 2026-11-29, ported from
+`ktctakigawa/ccusage` `feature/devin-cli` (`0c1be134` adapter and `f74c3d05`
+registration) and corrected for this branch. The fork origin is recorded here
+for provenance; this private personal branch does not use commit co-author
+trailers.
+
+- Read Devin's local SQLite session databases read-only. Discovery scans
+  `$XDG_DATA_HOME/devin/cli*/sessions.db` one channel level deep, or
+  `~/.local/share/devin/cli*/sessions.db` when `XDG_DATA_HOME` is unset or
+  relative, so stable and `cli-next` databases merge. Canonical paths dedupe.
+  `DEVIN_SESSIONS_DIR`, `CHISEL_SESSION_DB`, devin-switch, Windows paths, ATIF
+  transcript files, the experimental file session store, hidden/deleted-session
+  policy, blocks/statusline, and credits/ACUs are deliberately out of scope.
+- Count every assistant row in `message_nodes`; do not follow `main_chain_id`.
+  Subagent, abandoned-branch, and pre-compaction generations are real usage.
+  Dedupe globally by `metadata.request_id`, then `message_id`, with the first
+  row in `row_id` order winning. Rows with no session row are kept as session
+  `unknown`, project `Devin CLI`, and no `cwd`.
+- Map token buckets directly: `input_tokens` is already uncached input, while
+  `cache_read_tokens` and `cache_creation_tokens` have their own buckets.
+  Missing/null counts are zero, all-zero aborted rows are skipped, and
+  `context_input_tokens` is never added. Timestamps prefer
+  `metadata.created_at`, then `metadata.started_generation_at`, then integer
+  `message_nodes.created_at` seconds or milliseconds. Models prefer
+  `metadata.generation_model`, then `sessions.model`. `sessions.working_directory`
+  supplies both project attribution and `LoadedEntry.cwd`, so focused and
+  unified `--directory` filtering plus `ccusage projects` include Devin.
+- Devin has no trustworthy per-event cost in the local database. Do not embed
+  SWE pricing in core here: list-rate estimates belong in the operator's
+  `~/.claude/ccusage.json` under `defaults.pricingOverrides`, merged with the
+  existing overrides rather than replacing them. Missing third-party Devin
+  model IDs should warn as unpriced until the operator adds exact overrides.
+- Files most likely to conflict on upstream merges: `rust/Cargo.toml` and
+  `rust/Cargo.lock`, `rust/crates/ccusage-cli/src/agents.rs`,
+  `rust/crates/ccusage-cli-parser/src/parser/agents.rs`, `cli-commands.json`,
+  and `cli-help.json`, `rust/crates/ccusage-adapter-all/Cargo.toml` plus its
+  `src/lib.rs`/`src/sources.rs`, `apps/ccusage/config-schema.json`, golden
+  matrix registration/fixtures/snapshots, and the CLI/config snapshots.
+- Tests: `cargo test -p ccusage-adapter-devin` covers path discovery, token
+  mapping, timestamp/model fallbacks, request-ID dedupe across sessions and
+  release channels, missing sessions, schema drift, malformed JSON, and
+  cross-channel merges. Parser coverage lives in
+  `ccusage-cli-parser::tests::agents::parses_devin_standard_reports` and
+  `parses_devin_directory_filter`; minimal golden coverage lives in
+  `rust/crates/ccusage/tests/golden/devin.rs`.
+
+Primary owner: `rust/adapters/devin`; integration owners are the files listed
+above.
+
 ## Local Rust Builds
 
 Commit `563b9df1` limits development and test artifact growth.
@@ -591,8 +642,8 @@ After every merge from `main`:
    output, or accidental merge residue. Update the baseline and this ledger in
    the same change.
 
-3. Run focused Codex tier/replay, GLM pricing, Kimi, all-agent layout, cache, and
-   Antigravity tests, followed by the Rust workspace test suite.
+3. Run focused Codex tier/replay, GLM pricing, Kimi, all-agent layout, cache,
+   Antigravity, and Devin adapter tests, followed by the Rust workspace test suite.
 
 4. Rebuild the personal release binary. Verify that `ccusage codex daily --help`
    describes recorded thread tiers with historical fallback; a binary built
