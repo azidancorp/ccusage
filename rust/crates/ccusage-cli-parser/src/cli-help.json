@@ -439,7 +439,7 @@
 		},
 		{
 			"flags": "--speed [speed]",
-			"description": "Cost speed tier: auto uses recorded settings, then Codex config.toml",
+			"description": "Cost speed tier: auto uses recorded thread tiers with historical fallback; use standard, flex, or fast to override",
 			"default": "auto",
 			"choices": ["auto", "standard", "flex", "fast"]
 		},

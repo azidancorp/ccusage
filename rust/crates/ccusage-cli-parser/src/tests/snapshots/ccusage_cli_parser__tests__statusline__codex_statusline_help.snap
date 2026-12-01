@@ -15,7 +15,7 @@ OPTIONS:
   -z, --timezone <timezone>            Timezone for today's date and date filtering (IANA or local)
   -O, --offline                        Use embedded pricing without a network request (default: true)
   --no-offline                         Allow fetching updated pricing
-  --speed [speed]                      Cost speed tier: auto uses recorded settings, then Codex config.toml (default: auto, choices: auto | standard | flex | fast)
+  --speed [speed]                      Cost speed tier: auto uses recorded thread tiers with historical fallback; use standard, flex, or fast to override (default: auto, choices: auto | standard | flex | fast)
   --no-cost                            Hide cost information in text and JSON output
   -j, --json                           Output the usage summary as JSON
   -q, --jq <jq>                        Apply a jq filter to the JSON summary
