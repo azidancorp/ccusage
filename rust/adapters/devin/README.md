@@ -52,9 +52,10 @@ working-directory filter use `sessions.working_directory`.
 
 The local database has no trustworthy per-event cost or credit record. Cost in
 `calculate` and `auto` modes is therefore an estimate from ccusage's pricing
-map. On this personal branch, Devin list rates live in the operator's
-`pricingOverrides` configuration rather than in the adapter or core pricing
-catalog.
+map. Devin's internal `swe-*` list rates live in the operator's
+`pricingOverrides` configuration. Public Gemini generation IDs with an effort
+suffix resolve to the base Gemini model's catalog price: for example,
+`gemini-4-neon-high` uses the `gemini-4-neon` rates.
 
 ATIF transcript exports, blocks/statusline quota windows, credit/ACU totals,
 the experimental file session store, hidden-session semantics, Windows paths,

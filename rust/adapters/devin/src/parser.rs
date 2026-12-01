@@ -117,11 +117,15 @@ pub(super) fn row_to_entry(
         .trim()
         .to_string();
     let lower_model = raw_model.to_ascii_lowercase();
-    let candidate_names = if lower_model == raw_model {
+    let mut candidate_names = if lower_model == raw_model {
         vec![raw_model.clone()]
     } else {
-        vec![raw_model.clone(), lower_model]
+        vec![raw_model.clone(), lower_model.clone()]
     };
+    if let Some(model) = gemini_effort_base_model(&lower_model) {
+        candidate_names.push(format!("gemini/{model}"));
+        candidate_names.push(model.to_string());
+    }
     let candidates: Vec<_> = candidate_names
         .iter()
         .enumerate()
@@ -201,6 +205,13 @@ fn non_blank(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
+fn gemini_effort_base_model(model: &str) -> Option<&str> {
+    ["-low", "-medium", "-high", "-xhigh"]
+        .iter()
+        .find_map(|suffix| model.strip_suffix(suffix))
+        .filter(|base| base.starts_with("gemini-"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,6 +236,54 @@ mod tests {
             CostMode::Display,
             PriceTable::Display,
         )
+    }
+
+    fn convert_calculated(
+        row: DevinUsageRow,
+        pricing: &ccusage_core::PricingMap,
+    ) -> std::result::Result<Option<(String, LoadedEntry)>, RowRejection> {
+        row_to_entry(
+            row,
+            &JiffTimeZone::UTC,
+            CostMode::Calculate,
+            PriceTable::Calculate(pricing),
+        )
+    }
+
+    #[test]
+    fn prices_neon_high_at_gemini_neon_list_rates() {
+        ccusage_test_support::install_pricing_snapshots();
+        let mut pricing = ccusage_core::PricingMap::default();
+        pricing.load_json(
+            r#"{
+                "gemini/gemini-4-neon": {
+                    "input_cost_per_token": 0.000003,
+                    "output_cost_per_token": 0.000015,
+                    "cache_read_input_token_cost": 0.00000015
+                }
+            }"#,
+        );
+        let (_, entry) = convert_calculated(
+            row(r#"{
+                "role":"assistant",
+                "message_id":"assistant-1",
+                "metadata":{
+                    "created_at":"2026-08-16T19:37:22Z",
+                    "generation_model":"gemini-4-neon-high",
+                    "metrics":{"input_tokens":100,"output_tokens":10,"cache_read_tokens":50}
+                }
+            }"#),
+            &pricing,
+        )
+        .unwrap()
+        .expect("row has usage");
+
+        assert!(
+            (entry.cost - 0.0004575).abs() < 1e-12,
+            "gemini-4-neon-high cost was {}",
+            entry.cost
+        );
+        assert_eq!(entry.missing_pricing_model, None);
     }
 
     #[test]
