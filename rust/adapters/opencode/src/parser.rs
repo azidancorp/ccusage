@@ -203,6 +203,13 @@ impl SessionMessageKind {
             _ => None,
         }
     }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Assistant => "assistant",
+            Self::Compaction => "compaction",
+        }
+    }
 }
 
 struct ContentField;

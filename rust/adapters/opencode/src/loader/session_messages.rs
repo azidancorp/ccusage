@@ -13,8 +13,10 @@ use std::{
 
 use super::{
     COLUMN_READ_FAILED, DatabaseLoadContext, DateWindow, EntryCollector, LinkedEntry, TableSchema,
-    UnreadableRow, bind_window, pushdown_condition, record_missing_timestamp, record_rows_failure,
-    row_diagnostics, scan_rows, sqlite_rows_failure, sqlite_setup_failure,
+    UnreadableRow, bind_window,
+    incremental::{IncrementalCache, count_payload_fetch},
+    pushdown_condition, record_missing_timestamp, record_rows_failure, row_diagnostics, scan_rows,
+    sqlite_rows_failure, sqlite_setup_failure,
 };
 use crate::{
     debug_log,
@@ -25,12 +27,13 @@ use crate::{
 };
 
 #[derive(Clone)]
-struct SessionMessageMeta {
-    id: String,
-    session_id: String,
-    kind: SessionMessageKind,
-    created: Option<i64>,
-    seq: Option<i64>,
+pub(super) struct SessionMessageMeta {
+    pub(super) id: String,
+    pub(super) session_id: String,
+    pub(super) kind: SessionMessageKind,
+    pub(super) created: Option<i64>,
+    pub(super) seq: Option<i64>,
+    pub(super) updated: Option<i64>,
 }
 
 impl SessionMessageMeta {
@@ -47,6 +50,7 @@ impl SessionMessageMeta {
             kind,
             created: read_i64(statement, 4),
             seq: statement.read::<Option<i64>, _>(5).ok().flatten(),
+            updated: read_i64(statement, 6),
         }))
     }
 
@@ -80,7 +84,7 @@ impl PendingRow {
     }
 }
 
-enum RowOutcome {
+pub(super) enum RowOutcome {
     Entry(SessionMessageKind, Box<LinkedEntry>),
     Skipped,
     Unreadable,
@@ -202,6 +206,10 @@ fn load_rows_in_parallel(
         return None;
     }
     let (scan, lanes) = pin_snapshots(context.db_path, workers, open)?;
+    let mut incremental = schema
+        .has_all(&["time_updated"])
+        .then(|| IncrementalCache::open(context.shared, context.db_path))
+        .flatten();
     let mut statement = prepare_session_message_query(&scan, schema, window, "rowid").ok()?;
     let diagnostics = context.diagnostics.for_table(schema.table.name());
     let round_rows = lanes.len() * PENDING_BATCH_ROWS;
@@ -240,6 +248,7 @@ fn load_rows_in_parallel(
                     context,
                     collector,
                     &mut entries,
+                    &mut incremental,
                 )
             {
                 failure = Some(failed);
@@ -262,6 +271,9 @@ fn load_rows_in_parallel(
     if let Some((row, error)) = failure {
         rows = row;
         record_rows_failure(sqlite_rows_failure(error), context, schema.table);
+    }
+    if let Some(cache) = incremental {
+        cache.finish();
     }
     Some((rows, entries))
 }
@@ -334,7 +346,27 @@ fn apply_round(
     context: &DatabaseLoadContext<'_>,
     collector: &mut EntryCollector,
     entries: &mut u32,
+    incremental: &mut Option<IncrementalCache>,
 ) -> std::result::Result<(), (u32, sqlite::Error)> {
+    let cached = incremental.as_ref().and_then(|cache| {
+        round
+            .iter()
+            .map(|pending| cache.get(&pending.meta))
+            .collect::<Option<Vec<_>>>()
+    });
+    if let Some(outcomes) = cached {
+        for (pending, outcome) in round.iter().zip(outcomes) {
+            apply_outcome(
+                outcome,
+                pending.row,
+                &|| diagnostics.for_row(Some(&pending.meta.id)),
+                context,
+                collector,
+                entries,
+            );
+        }
+        return Ok(());
+    }
     let mut read = map_parallel(lanes, false, Split::ByCount, |(lane, connection)| {
         let connection = connection.lock().unwrap_or_else(PoisonError::into_inner);
         let mut statement =
@@ -348,6 +380,9 @@ fn apply_round(
             .nth(*lane)
             .unwrap_or_default()
         {
+            if incremental.is_some() {
+                count_payload_fetch();
+            }
             let outcome = statement
                 .reset()
                 .and_then(|()| statement.bind((1, pending.rowid)))
@@ -368,14 +403,19 @@ fn apply_round(
     });
     for (index, pending) in round.iter().enumerate() {
         match read[index / PENDING_BATCH_ROWS].next() {
-            Some(Ok(outcome)) => apply_outcome(
-                outcome,
-                pending.row,
-                &|| diagnostics.for_row(Some(&pending.meta.id)),
-                context,
-                collector,
-                entries,
-            ),
+            Some(Ok(outcome)) => {
+                if let Some(cache) = incremental {
+                    cache.insert(&pending.meta, &outcome);
+                }
+                apply_outcome(
+                    outcome,
+                    pending.row,
+                    &|| diagnostics.for_row(Some(&pending.meta.id)),
+                    context,
+                    collector,
+                    entries,
+                );
+            }
             Some(Err(error)) => return Err((pending.row - 1, error)),
             None => break,
         }
@@ -458,9 +498,10 @@ fn prepare_session_message_query<'a>(
     payload: &str,
 ) -> std::result::Result<sqlite::Statement<'a>, UnitError> {
     let select = format!(
-        "SELECT id, session_id, type, {payload}, {}, {} FROM session_message NOT INDEXED",
+        "SELECT id, session_id, type, {payload}, {}, {}, {} FROM session_message NOT INDEXED",
         schema.column_or("time_created", "NULL"),
         schema.column_or("seq", "NULL"),
+        schema.column_or("time_updated", "NULL"),
     );
     let sql = match pushdown_condition(window) {
         Some(condition) => format!("{select} WHERE {condition}"),

@@ -452,6 +452,10 @@ fn specialized_diagnostics_distinguish_v2_usage_from_suppressed_rows() {
 }
 
 pub(super) fn fill_session_messages(path: &Path, rows: usize) {
+    fill_session_messages_from(path, 0, rows);
+}
+
+pub(super) fn fill_session_messages_from(path: &Path, start: usize, rows: usize) {
     let db = sqlite::open(path).unwrap();
     db.execute("BEGIN").unwrap();
     let mut statement = db
@@ -460,7 +464,7 @@ pub(super) fn fill_session_messages(path: &Path, rows: usize) {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )
         .unwrap();
-    for index in 0..rows {
+    for index in start..start + rows {
         let created = 1_767_312_000_000_i64 + i64::try_from(index % 7).unwrap();
         let (kind, data) = match index % 9 {
             0 => ("assistant", "{broken".to_string()),

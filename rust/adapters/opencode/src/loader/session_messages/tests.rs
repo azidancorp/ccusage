@@ -10,7 +10,7 @@ use ccusage_core::{Diagnostics, cost::PriceTable};
 use super::{
     super::{
         DatabaseLoadContext, DateWindow, EntryCollector, Table, TableSchema,
-        tests::fill_session_messages,
+        tests::{fill_session_messages, fill_session_messages_from},
     },
     load_rows_in_order, load_rows_in_parallel,
 };
@@ -393,4 +393,123 @@ fn a_path_switched_away_and_back_while_workers_open_leaves_the_rows_to_the_order
     );
 
     assert_eq!(parallel, (None, Vec::new(), Vec::new()));
+}
+
+fn cacheable_database() -> ccusage_test_support::Fixture {
+    let fixture = database("WAL", "");
+    fill_session_messages_from(&fixture.path("opencode.db"), 700, 800);
+    let db = sqlite::open(fixture.path("opencode.db")).unwrap();
+    db.execute(
+        "ALTER TABLE session_message ADD COLUMN time_updated INTEGER; \
+         UPDATE session_message SET time_updated = time_created",
+    )
+    .unwrap();
+    fixture
+}
+
+fn load_incremental(path: &Path, cache: &Path) -> Loaded {
+    ccusage_test_support::Environment::with_var("XDG_CACHE_HOME", cache)
+        .run(|| load(path, Some(&|| open_read_only(path))))
+}
+
+fn append_assistant(path: &Path, id: &str, input: u64) {
+    let db = sqlite::open(path).unwrap();
+    let data = format!(
+        r#"{{"model":{{"id":"gpt-test","providerID":"openai"}},"time":{{"created":1767312000001}},"tokens":{{"input":{input},"output":1,"reasoning":0,"cache":{{"read":0,"write":0}}}}}}"#
+    );
+    let mut statement = db
+        .prepare(
+            "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) \
+             VALUES (?1, 's0', 'assistant', 10000, 1767312000001, 1767312000001, ?2)",
+        )
+        .unwrap();
+    statement.bind((1, id)).unwrap();
+    statement.bind((2, data.as_str())).unwrap();
+    statement.next().unwrap();
+}
+
+#[test]
+fn incremental_cache_reuses_unchanged_rows_and_refetches_only_changed_rounds() {
+    ccusage_core::usage_cache::enable();
+    let fixture = cacheable_database();
+    let cache = fixture.create_dir_all("cache");
+    let path = fixture.path("opencode.db");
+    super::super::incremental::reset_payload_fetches();
+    let cold = load_incremental(&path, &cache);
+    let cold_fetches = super::super::incremental::PAYLOAD_FETCHES.load(Ordering::Relaxed);
+    let ordered = load(&path, None);
+    assert_eq!(cold, ordered);
+    assert_eq!(cold.0.map(|(rows, _)| rows), Some(1500));
+    assert!(
+        cold_fetches > 500,
+        "cold load fetched {cold_fetches} payloads"
+    );
+
+    super::super::incremental::reset_payload_fetches();
+    let unchanged = load_incremental(&path, &cache);
+    assert_eq!(unchanged, cold);
+    assert_eq!(
+        super::super::incremental::PAYLOAD_FETCHES.load(Ordering::Relaxed),
+        0,
+        "unchanged rows must not be fetched again"
+    );
+
+    append_assistant(&path, "m1500", 9);
+    super::super::incremental::reset_payload_fetches();
+    let grown = load_incremental(&path, &cache);
+    let growth_fetches = super::super::incremental::PAYLOAD_FETCHES.load(Ordering::Relaxed);
+    assert_eq!(grown.0.map(|(rows, _)| rows), Some(1501));
+    assert_eq!(
+        grown.0.map(|(_, entries)| entries),
+        cold.0.map(|(_, entries)| entries + 1)
+    );
+    assert_eq!(grown.1.len(), cold.1.len() + 1);
+    assert!(
+        growth_fetches > 0 && growth_fetches <= 1024,
+        "one append refetched {growth_fetches} payloads, more than its round"
+    );
+
+    sqlite::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE session_message SET data = replace(data, '\"input\":9', '\"input\":19'), \
+             time_updated = time_updated + 1 WHERE id = 'm1500'",
+        )
+        .unwrap();
+    super::super::incremental::reset_payload_fetches();
+    let updated = load_incremental(&path, &cache);
+    assert_eq!(updated.0, grown.0);
+    assert_eq!(
+        updated.1.iter().map(|row| row.3).sum::<u64>(),
+        grown.1.iter().map(|row| row.3).sum::<u64>() + 10
+    );
+    assert!(
+        super::super::incremental::PAYLOAD_FETCHES.load(Ordering::Relaxed) > 0,
+        "a fingerprint-changing update must be refetched"
+    );
+
+    sqlite::open(&path)
+        .unwrap()
+        .execute("DELETE FROM session_message WHERE id = 'm1500'")
+        .unwrap();
+    super::super::incremental::reset_payload_fetches();
+    let deleted = load_incremental(&path, &cache);
+    assert_eq!(deleted, cold);
+    assert_eq!(
+        super::super::incremental::PAYLOAD_FETCHES.load(Ordering::Relaxed),
+        0,
+        "deleting only the uncached tail row leaves every surviving row reusable"
+    );
+
+    let replacement = fixture.path("replacement.db");
+    std::fs::copy(&path, &replacement).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::rename(&replacement, &path).unwrap();
+    super::super::incremental::reset_payload_fetches();
+    let replaced = load_incremental(&path, &cache);
+    assert_eq!(replaced, cold);
+    assert!(
+        super::super::incremental::PAYLOAD_FETCHES.load(Ordering::Relaxed) > 500,
+        "replacing the database file must not reuse rows by path alone"
+    );
 }

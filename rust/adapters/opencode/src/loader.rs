@@ -18,6 +18,7 @@ use crate::{
 
 mod files;
 mod forks;
+mod incremental;
 mod messages;
 mod schema;
 mod session_aggregate;
@@ -79,11 +80,14 @@ pub(super) fn load_entries_with_native_sessions_with_diagnostics(
 }
 
 /// Bump when the entries OpenCode loads for unchanged files can change.
-const CACHE_DISCRIMINATOR: &str = "opencode-entries-personal-v3";
+const CACHE_DISCRIMINATOR: &str = "opencode-entries-personal-v4";
 
 /// Every file whose state decides the loaded entries: each directory's
 /// database with its write-ahead log, and the legacy message files.
-fn source_files(directories: &[std::path::PathBuf], diagnostics: &Diagnostics) -> Vec<std::path::PathBuf> {
+fn source_files(
+    directories: &[std::path::PathBuf],
+    diagnostics: &Diagnostics,
+) -> Vec<std::path::PathBuf> {
     let mut files = Vec::new();
     for directory in directories {
         if let Some(db) = db_path(directory, diagnostics) {
