@@ -8,6 +8,17 @@ need separate entries.
 
 ## Audit Baseline
 
+- Last audited: 2026-11-30. Full-divergence audit against merge-base
+  `5a60e73d` (393 divergent files, mostly golden snapshots and generated
+  schema). Corrected stale sections in place: Codex aggregation/cache framing,
+  pricing file locations after upstream's modularization, the strict-resolver
+  rationales, Pi naming, Claude directory semantics, the `--with-models` help
+  note, and the Devin/Antigravity pricing claims. New entries since the last
+  audit: catalog-alias pricing for Kimi/OpenCode slugs, Devin Gemini effort
+  resolution, the seaglass zero override, terminal attached breakdown rows,
+  operator install tooling, the pricing-catalog 2-day reuse window, and the
+  projects-report config boundary. `upstream/main` has 43 commits not yet
+  merged; merge them before the next audit baseline.
 - Last audited: 2026-11-29. Fast-forwarded local `main` to `upstream/main`
   `5a60e73d` (691 commits) and merged it into `personal`. Upstream rewrote the
   adapter layer (`UsageSource`/`EntrySource`, `SourceRow`/`ReportRow`), deleted
@@ -22,11 +33,10 @@ need separate entries.
     175 sessions, verified as the subagents' own usage).
   - Ported `ccusage projects` onto the new row types (see that section),
     re-applied the opt-in Models column, and kept the personal tier rules.
-  - **Not ported yet: the persistent usage caches** (Codex per-file/group,
-    Claude summary, all-agent rows). Their host files were deleted upstream;
-    the code survives in git history before this merge. Measured cost of
-    going without: `codex daily` 0.4s cached vs ~36s, unified `monthly` 0.6s
-    vs ~35s. See "Persistent Usage and Pricing Caches".
+  - **Persistent usage caches: ported later the same day** (this bullet is
+    kept as merge history). The Codex per-file and OpenCode entry caches were
+    re-implemented on 2026-11-29; Claude summary and all-agent row caches
+    remain unported. See "Persistent Usage and Pricing Caches".
   - A bare `ccusage` (and `ccusage .`) now reads the `monthly` config command
     sections, matching its monthly report (previously `daily`, a leftover of
     `0bd56670`).
@@ -140,16 +150,23 @@ Origins: `4dfd76cc`, `cd324ec6`, `24224a53`, and date-filtered tier parity
   standard. A new setting applies only after the following `turn_context`.
 - Do not infer the speed of v0.144.0+ logs from the user's current Codex
   `config.toml`. The setting is thread-specific and may change during a session.
+  The upstream configured-tier pipeline (`ConfiguredTiers`,
+  `configured_copy_usage` threading, the `configured_tier` field on
+  `CodexUsageSource`) is deliberately retained but inert — `paths.rs` hard-codes
+  `configured_tier = None` — because keeping the plumbing makes upstream merges
+  conflict-free. Re-enabling config detection is a one-line change that must
+  never happen; upstream's cross-home highest-multiplier copy pricing can never
+  fire as a result.
 - Only pre-v0.144.0 logs without durable thread-tier metadata may use these
   personal fast-mode fallback windows, expressed as half-open UTC ranges:
   - `[2026-04-07T00:00:00.000Z, 2026-05-09T00:00:00.000Z)`
   - `[2026-05-14T19:33:00.000Z, 2026-07-10T09:06:20.097Z)`
-- Both aggregation paths resolve an event's tier through
-  `effective_service_tier` (`24556d41`): the cached grouped path and the
-  date-filtered raw-event path used by `--since`/`--until`. Before the fix,
-  a date-filtered report skipped the historical-window resolution and priced
-  untiered pre-v0.144.0 fast events at standard rates while the full cached
-  report priced them at fast.
+- Since the 2026-11-29 upstream rewrite there is one aggregation pipeline:
+  date-filtered, session, statusline, unified, and projects reports all fold
+  through `CodexDedupe`, and tier resolution happens once in
+  `CodexAttribution::new` (`aggregate/dedupe.rs`). The `24556d41` two-path
+  parity concern is retired structurally; the surviving rule is that the
+  historical windows must apply inside that single resolution.
 - Keep explicit `--speed fast`, `--speed flex`, and `--speed standard` as
   overrides of all automatic detection.
 - Retired 2026-10-15: personal no longer counts history that `thread_spawn`
@@ -157,26 +174,28 @@ Origins: `4dfd76cc`, `cd324ec6`, `24224a53`, and date-filtered tier parity
   upstream's `replay.rs` again, so each request counts once and Codex totals
   match `main` (verified on real data: 25,348,939,177 tokens, $18,098.38 at
   `--speed standard`; the old policy added 6.6B tokens and $4,106, mostly
-  April-August 2026). The remaining personal work is cache integration: the
-  per-file event cache keeps every event and drops the copy after loading,
-  and the append-aware group cache persists each fork's match progress
-  (`ReplayProgress`) so a fork read mid-copy resumes correctly.
+  April-August 2026). `ReplayProgress` and the append-aware group cache no
+  longer exist: the re-implemented per-file cache stores post-replay-filter
+  events keyed by a fingerprint that includes the fork-replay inputs, and
+  replay settlement re-runs on every report.
 - Keep the recorded-tier semantics precisely:
   - A `thread_settings_applied` event with no `service_tier` key **preserves**
     the previously recorded tier; one carrying an **unrecognized** value clears
     it back to unclassified. These are deliberately different outcomes.
   - `"standard"` is accepted as an alias of `"default"`, and `"priority"` /
     `"fast"` both mean fast.
-  - When tiers merge, Standard wins ties over Fast, and Fast over Flex.
+  - When tiers merge, precedence is Standard over Ultrafast over Fast over
+    Flex.
 - Keep the personal 2x fast multiplier fallback in
-  `rust/adapters/codex/src/report.rs`: use `pricing.fast_multiplier` when it is
+  `rust/adapters/codex/src/report/cost.rs`: use `pricing.fast_multiplier` when it is
   greater than 1.0, otherwise 2.0. Upstream instead reports standard pricing for
   unknown Fast rates. This is a deliberate divergence — personal prefers a
   modeled 2x estimate over silently under-reporting Fast usage. Upstream's
   `gpt-6-astra: 2.0` entry in `fast-multiplier-overrides.json` (#1726) narrows
   the number of models that reach the fallback but does not replace it.
-- Keep `sessions/` overriding `archived_sessions/` for the same usage file, and
-  keep comma-separated `CODEX_HOME` support with its direct-`*.jsonl` fallback.
+- Documented, not divergent: `sessions/` overriding `archived_sessions/`,
+  comma-separated `CODEX_HOME`, and the direct-`*.jsonl` fallback are upstream
+  behaviors (#1011, #1890).
 - When any of these rules change, bump the Codex event/group cache
   discriminators or cost-policy key. Never reuse cached costs across incompatible
   tier or replay-accounting semantics.
@@ -194,27 +213,45 @@ fallback), `paths.rs` (no configured tier).
 
 Origins: `bdd51021` and `0b90dd79`.
 
-Status 2026-11-29 (after the upstream adapter rewrite):
+Status 2026-12-01 (after the incremental-cache restoration):
 
 - Usage caches are opt-in: `ccusage_core::usage_cache::enable()` is called by
   the `ccusage` binary, so library tests never touch the user's cache. CLI
   tests run with an isolated `XDG_CACHE_HOME`.
 - Codex: `rust/adapters/codex/src/file_cache.rs` caches each rollout read
-  (events, session metadata, compaction history, diagnostics) under the file's
-  size and mtime plus a fingerprint of the read's inputs (sessions dir,
-  fork-replay parent usage/child id, metadata and compaction modes). Only new
-  or changed rollouts are re-read; dedupe, replay settlement, grouping and
-  pricing still run every time. File `codex-file-events-personal-v1.json`;
-  bump `CACHE_VERSION` when parser output can change. Measured: `codex daily`
-  0.7s warm vs ~36s, identical output.
-- OpenCode: `load_linked_entries_with_cache` (common `cache.rs`) caches the
-  priced entries keyed on the database, its WAL and legacy message files,
-  every cost-affecting shared option, the executable, and fetched pricing
-  files when online. Discriminator `opencode-entries-personal-v1`.
-- Both replay the original load's warnings through
-  `Diagnostics::snapshot`/`restore` (`ccusage-core/src/diagnostics.rs`).
-- Not restored: Claude summary caching and the all-agent row cache. Claude
-  (~3-8s uncached) is now the slowest source of a unified report.
+  under `codex-file-events-personal-v2.json`; format v2 additionally records
+  logged model identities for pricing-shape validation. Exact unchanged
+  grouped reports are cached under discriminator
+  `codex-grouped-report-personal-v1`, skipping parse, replay settlement,
+  dedupe, grouping, and report folding on an exact hit. This grouped cache is
+  deliberately conservative: appended or rewritten rollouts still invalidate
+  it, although unchanged rollout parse entries are reused. Rate-only catalog
+  refreshes do not invalidate the grouping shape; model identity,
+  long-context, or time-dependent-pricing shape changes do.
+- Claude: `rust/adapters/claude/src/file_cache.rs` caches canonical
+  pre-dedupe, pre-window, pre-timezone, and pre-pricing transcript records
+  plus diagnostics in `claude-file-events-v1.json`. Unchanged transcripts are
+  reused while global dedupe, filtering, pricing, and aggregation still run
+  every time. Appended or changed transcripts are reparsed completely;
+  newline-safe parser checkpoints remain future work.
+- OpenCode: the exact priced-entry cache discriminator is
+  `opencode-entries-personal-v4`. The dominant v2 `session_message` SQLite
+  path additionally has row-level incremental reuse under
+  `opencode-v2-rows-personal-v1`: unchanged rows need no payload refetch after
+  ordinary database growth, while changed rows refetch only a bounded round.
+  v1 rows, legacy JSON imports, and schemas without `time_updated` remain
+  conservative. Cached OpenCode outcomes are still priced entries, so pricing
+  or implementation semantics changes must bump the discriminator rather than
+  reuse stale costs.
+- All three implementations restore cached diagnostics. File identity remains
+  the documented size+mtime trust model unless a stricter source-specific
+  fingerprint says otherwise.
+- Unified/all-agent row caching is still absent. Warm unified reports are
+  improved by the source-level caches but can remain multi-second because
+  uncached sources such as Kimi, Pi, and Devin still scan and parse their
+  logs on every invocation. Do not re-add a unified cost-row cache before
+  those sources have raw/event-level caching or the row cache proves the
+  effective pricing resolution for every model present.
 
 The bullets below describe the pre-merge design and are kept for reference.
 
@@ -234,7 +271,28 @@ The bullets below describe the pre-merge design and are kept for reference.
   `CCUSAGE_MODEL_ALIASES`.
 - Keep fetched LiteLLM and models.dev JSON under
   `$XDG_CACHE_HOME/ccusage/pricing`, use short network timeouts, and retain stale
-  valid JSON as a network-failure fallback.
+  valid JSON as a network-failure fallback. Cached catalogs are reused for up
+  to 2 days with no conditional revalidation (`rust/crates/ccusage/src/http.rs`,
+  `ffbd139c`), so a warm online machine can price from catalog data up to 2
+  days stale; because priced-entry caches key on the pricing files' state
+  (`57be682c`), a refresh re-costs cached rows automatically. Delete
+  `~/.cache/ccusage/pricing/` to force an immediate refresh.
+
+## Pricing Resolution Policy
+
+Rule of thumb for every missing-pricing fix: when a catalog row exists, map
+the logged model id to it in the adapter (an identity — no numbers); only
+invent rates in the operator's `~/.claude/ccusage.json` `pricingOverrides`
+when no catalog row can represent the model. Adapter mappings track catalog
+repricing automatically; copied rates in config silently go stale. Since the
+2026-11-29 upstream merge the resolver is strict: a `-`/`_`-joined word is
+part of the model name rather than a provider qualifier, only whitelisted
+price-neutral suffixes may be dropped, and suffixes like `-free` never borrow
+the base row — so adapter mappings must be explicit. models.dev rows whose
+input and output are both zero are discarded as unusable, which means a
+genuinely free stealth model can only ever be represented as a zero-rate
+config override. The config schema has no alias mechanism, which is why
+identities cannot live there.
 
 ## OpenCode and GLM Pricing
 
@@ -242,13 +300,15 @@ Origins: `2a37bfce`, GLM-5.2 context correction `103f5ad6`, and pony-alpha
 alias `e2c08729`.
 
 - The core pricing alias table maps `openrouter/pony-alpha` to `zai/glm-5`
-  (`rust/crates/ccusage-core/src/pricing.rs`). OpenRouter's free stealth
-  preview of GLM-5 recorded the marketing id, which carries no version, so
-  the fuzzy scan skipped it and the model's whole usage reported as unpriced;
-  `zai/glm-5` is the catalog spelling carrying the vendor's list rates
-  ($1.00/$3.20/$0.20 per million). Test
-  `pricing::tests::pony_alpha_prices_as_glm_5_at_the_official_rates` pins the
-  alias to GLM-5's rates and context limit.
+  (`rust/crates/ccusage-core/src/pricing/data.rs` `ALIASES`). OpenRouter's free
+  stealth preview of GLM-5 recorded the marketing id, which carries no version,
+  so the fuzzy scan skipped it and the model's whole usage reported as
+  unpriced; `zai/glm-5` is the catalog spelling carrying the vendor's list
+  rates ($1.00/$3.20/$0.20 per million). The dedicated regression test did not
+  survive upstream's pricing modularization — the only pin today is the
+  alias-count assertion in `pricing::tests::names`
+  (`builtin_price_aliases_require_an_explicit_table_entry` expects 5 aliases).
+  Re-add a pricing test when this area is next touched.
 - `gpt-5.2-codex-xmas` (the December 2025 holiday Codex variant) aliases to
   `gpt-5.2-codex` in `pricing/data.rs` `ALIASES`. Upstream's stricter name
   matching stopped fuzzy-matching it in the 2026-11-29 merge, pricing it at
@@ -259,14 +319,37 @@ alias `e2c08729`.
   `glm-5.2` still prices via the embedded models.dev snapshot at the
   historical rate it carried when in use ($1.40 per million input, $4.40 per
   million output, no cache-create, 1,000,000-token context).
-- Keep explicit embedded Z.ai pricing for `glm-5.1`: $1.40 per million input
-  tokens, $0.26 per million cached-input tokens, $4.40 per million output
-  tokens, no cache-create/storage charge, and a 200,000-token context limit.
+- The embedded Z.ai rates for `glm-5`, `glm-5-turbo`, and `glm-5.1` are
+  upstream's (`pricing/builtin_pricing.rs`; GLM-5.1: $1.40 input / $0.26
+  cached-input / $4.40 output per million, no cache-create/storage charge).
+  The remaining personal divergence is `context_limit: Some(200_000)` on all
+  three rows where upstream carries `None`.
 - Include `opencode.db-wal` in source signatures so SQLite WAL writes invalidate
   cached reports even when `opencode.db` itself is unchanged.
-- Keep OpenCode `Display`/`--no-cost` behavior from calculating a derived cost
-  when OpenCode stored a zero or omitted cost. Explicit calculate mode may use
-  embedded pricing.
+- Keep OpenCode `Display` behavior from calculating a derived cost when
+  OpenCode stored a zero or omitted cost; Auto treats zero as unknown and
+  derives. Explicit calculate mode may use embedded pricing. (`--no-cost` is
+  unrelated output suppression — it hides cost columns but never changes
+  calculation.)
+- Map OpenCode's opaque Kimi coding slug `k2p5` to `moonshot/kimi-k2.5` and
+  the free stealth id `muse-spark-1.2-contributor-free` to
+  `meta/muse-spark-1.2` in `resolve_open_code_model_name` (2026-11-30). Both
+  are identities the strict resolver cannot derive: `k2p5` is not a
+  punctuation respelling of `kimi-k2.5`, and `-free` is not a price-neutral
+  suffix. Muse is deliberately priced at the FULL non-contributor rates
+  ($1.25/$4.25/$0.15 per million input/output/cache-read) — not the cheaper
+  contributor row and not zero — per operator decision. Tests:
+  `calculates_k2p5_at_standard_kimi_k25_rates` and
+  `prices_free_muse_spark_contributor_at_full_muse_spark_rates` in
+  `opencode/src/parser/tests.rs`. A directly priced logged id still wins over
+  the alias (`prices_the_logged_id_before_its_opencode_alias`). Caveat: online
+  LiteLLM resolution uses Meta's correct rates, but the offline embedded
+  models.dev fallback prices the `meta/` key at a reseller-marked row ~5.8%
+  higher; acceptable for a notional estimate, revisit if it matters.
+- `seaglass-alpha-free` is a genuinely free stealth model; because models.dev
+  all-zero rows are discarded, it is priced by an explicit zero-rate operator
+  override in `~/.claude/ccusage.json` (2026-11-30). This is the canonical
+  example of the pricing resolution policy: no catalog row can represent it.
 
 ## Singularity (DeepSeek V4 Flash 0731, GLM-5.3 beta) Pricing
 
@@ -289,18 +372,18 @@ an embedded scheduled card (see the correction below).
   per-token cost is notional accounting, not billing. Keys cover both model-id
   forms omp writes: `[pi] Singularity/GLM-5.3` and the provider-qualified
   `[pi] singularity/Singularity/GLM-5.3` (forked-thread sessions).
-- **Correction (2026-09-16 audit):** an earlier revision of this ledger claimed
-  the Singularity pricing was "analytic basis only — no `pricing.rs` change".
-  That is false for DeepSeek. `rust/crates/ccusage-core/src/pricing.rs` already
-  carries a first-class scheduled DeepSeek V4 pricing card whose flash peak
-  rates are `0.44e-6` input / `1.32e-6` output / `0.014e-6` cached-input —
-  numerically identical to the config override above. Two independent
-  mechanisms therefore produce the same number, and the config override wins
-  because user overrides outrank embedded cards
-  (`pricing::tests::user_deepseek_v4_overrides_remain_authoritative`). Keep them
-  numerically equal; if the embedded schedule is ever adjusted, re-check the
-  override, and vice versa. Singularity/GLM-5.3 is genuinely config-only: no
-  `singularity` string exists in `pricing.rs`.
+- **Correction (2026-11-30 audit, superseding the 2026-09-16 note):** the
+  embedded DeepSeek schedule now lives in `pricing/data.rs` and hands off to
+  the V4.1 Flash card ($0.30/$1.20/$0.006 per million) after its cutoff, so it
+  is not a durable duplicate of the override. The schedule also registers under
+  `deepseek-v4-flash` while the logged Singularity id carries a four-digit
+  `0731` suffix the strict resolver does not treat as a date — the logged id
+  cannot borrow the schedule at all. The `[pi]` config override is therefore
+  materially necessary for the intended peak-rate accounting, and wins whenever
+  both could apply. `Singularity/GLM-5.3` is still config-only in that no
+  `singularity` string exists in core, but note `zai/glm-5.3` is now embedded
+  in the models.dev snapshot at identical rates, so that override is a
+  precedence guarantee rather than the only rate source.
 - The overrides live in `~/.claude/ccusage.json` under
   `defaults.pricingOverrides` (per-token: inputCostPerToken, outputCostPerToken,
   cacheReadInputTokenCost), not embedded in `pricing.rs`. Config
@@ -308,12 +391,12 @@ an embedded scheduled card (see the correction below).
   = 0` into session JSONL (its `models.yml` was all-zeros), and `auto` mode
   trusts a present-but-zero source cost and never falls back to derived
   pricing. `calculate` always derives from tokens and so honors the override.
-- Keep `~/.omp/agent/models.yml` at real rate cards — DeepSeek entries at
-  Singularity's flat rates (`input: 0.200, output: 0.500, cacheRead: 0.007,
-  cacheWrite: 0`) and the GLM-5.3 entry at the standard Z.ai rates
-  (`input: 1.400, output: 4.400, cacheRead: 0.260, cacheWrite: 0`) — so future
-  omp sessions embed a sane non-zero cost; backups at
-  `~/.omp/agent/models.yml.bak`. Existing session files retain stale zero cost.
+- `~/.omp/agent/models.yml` practice: keep real rate cards so future omp
+  sessions embed a sane non-zero cost. Note (2026-11-30): the file has drifted
+  from this ledger's original description — the current lane-rental entry is
+  `deepseek-ai/DeepSeek-V4.1-Flash` at Singularity's flat rates and no GLM-5.3
+  entry exists. Reconcile the file or this note when the Singularity setup next
+  changes. Existing session files retain stale zero cost regardless.
 - Add/update tests or an embedded `put_builtin_entry` in `pricing.rs` only if
   this should apply to users other than this machine's operator.
 
@@ -334,10 +417,12 @@ only — no `stepfun`/`step-5` string exists in `pricing.rs`.
 - These are the vendor's own live rates, not a conservative substitution, so
   unlike the Singularity DeepSeek entry there is no peak/off-peak assumption
   baked in.
-- The embedded models.dev catalog
-  (`rust/crates/ccusage-core/src/models-dev-pricing.json`) carries StepFun
-  Step 3.x entries but nothing for `step-5-preview`, so the override is the only
-  source of a rate for this model. That file tracks upstream models.dev and is
+- The embedded models.dev catalog (now generated under
+  `rust/crates/ccusage-pricing-snapshots/src/`) gained `step-5-preview` rows
+  after this override was written — at reseller-marked rates (~$1.05/$2.99 per
+  million input/output) that differ from the validated $1.00/$0.05/$2.70 card.
+  The override is now a rate correction with precedence, not the only source
+  of a price; keep it. The snapshot files track upstream models.dev and are
   deliberately not hand-edited here.
 - As with the Singularity entries, config `mode` must stay `calculate`: omp
   writes `usage.cost.total = 0` into session JSONL, and `auto` trusts a
@@ -364,10 +449,10 @@ Primary owner: operator config `~/.claude/ccusage.json`; would-be source owner
 
 Origins: this branch, 2026-09-20, found while calibrating StepFun credits.
 
-- `parser::entry_id_for_store` keys the pi dedupe identity on
-  `message.timestamp` (the turn's own epoch-ms stamp, captured into
-  `UsageMessage.id`) in preference to `UsageEntry.timestamp` (the record
-  stamp), falling back to the record stamp when a session predates the field.
+- `parser::entry_id` keys the pi dedupe identity on `message.timestamp` (the
+  turn's own epoch-ms stamp, carried as `LoadedEntry.message_id`) in preference
+  to the record stamp, falling back to the record stamp when a session predates
+  the field.
 - Why: omp can write one assistant response to the session file twice, ~19ms
   apart, with two record ids and two record timestamps but one turn timestamp
   and one set of token counts. The record-timestamp identity treats the copy as
@@ -378,9 +463,10 @@ Origins: this branch, 2026-09-20, found while calibrating StepFun credits.
 - Safety check before adopting: across all 7,869 assistant usage records in this
   machine's omp sessions, exactly one pair collapses under the new identity -
   the known duplicate - and no record lacks `message.timestamp`.
-- Tests: `parser::tests::collapses_one_response_written_twice`,
-  `keeps_distinct_turns_that_report_identical_usage`, and
-  `falls_back_to_record_timestamp_without_a_turn_timestamp`.
+- Tests: the original regression tests did not survive the adapter rewrites —
+  no `collapses_one_response_written_twice` or companions exist today. The
+  behavior is currently untested; re-add coverage when this parser is next
+  touched.
 - This is a straight bug fix, not a personal policy. Drop the divergence if
   upstream adopts an equivalent identity.
 
@@ -401,19 +487,28 @@ highspeed tier `032e4d48`.
 - Map the K3 coding slugs (`k3`, `k3-256k`, `kimi-code/k3`, `kimi-code/k3-256k`)
   to the base `moonshot/kimi-k3` pricing candidate ($3 per million input, $15
   per million output, $0.30 per million cache-read; flat rate across context
-  windows, so the 256k variant shares the base rate). Without this, bare
-  `k3-256k` priced to zero and bare `k3` fuzzy-matched the pricier
-  `kimi-k3-fast` variant.
+  windows, so the 256k variant shares the base rate). Under the strict
+  resolver both bare slugs would price as missing without the mapping
+  (pre-2026-11-29, bare `k3` instead fuzzy-matched the pricier `kimi-k3-fast`
+  variant).
 - Map the highspeed subscription slugs (`kimi-for-coding-highspeed` and
   `kimi-code/kimi-for-coding-highspeed`) to
   `moonshotai/kimi-k2.7-code-highspeed`: Moonshot's platform lists the tier at
   exactly twice the k2.7-code rates ($1.90/$8.00/$0.38 per million
-  input/output/cache-read). The `moonshotai/` spelling is load-bearing:
-  LiteLLM carries the base model as `moonshot/kimi-k2.7-code`, so the
-  `moonshot/` spelling of the tier fuzzy-matches it once the live catalog
-  merges, silently billing the 2x tier at 1x online while offline reports
-  stay correct. `moonshotai/` resolves exactly in models.dev (embedded and
-  live) and contains no LiteLLM key, so the suffix cannot be stripped.
+  input/output/cache-read). The `moonshotai/` spelling remains load-bearing,
+  but for a different reason than originally recorded: embedded models.dev
+  carries the tier as an exact-only bare row plus a same-rate
+  `moonshot/`-prefixed row, which the resolver reaches by stripping the vendor
+  prefix. `moonshotai/` collides with no LiteLLM key, so resolution
+  deterministically lands on the models.dev tier row at 2x rates instead of
+  depending on fuzzy behavior.
+- Map the K3.1 coding slugs (`k3.1-pro`, `kimi-code/k3.1-pro`,
+  `k3.1-pro-highspeed`, `kimi-code/k3.1-pro-highspeed`) to exact candidates
+  `moonshot/kimi-k3.1-pro` and `moonshot/kimi-k3.1-pro-highspeed` (2026-11-30).
+  The strict resolver cannot bridge the `kimi-` prefix, so both slugs warned
+  as unpriced. Rates per million input/output/cache-read: pro $2/$10/$0.20,
+  highspeed $4/$20/$0.20; cache-write equals the input rate. Test:
+  `pricing_identity_tests::prices_k31_slugs_at_their_moonshot_rates`.
 
 Primary owners: `rust/adapters/kimi/src/{paths,parser,loader}.rs`.
 
@@ -424,7 +519,8 @@ Origins: `16b9d1b3`.
 - Discover both `.pi/agent/sessions` and `.omp/agent/sessions` under the user's
   home as default pi session roots, filtered to directories that exist, rather
   than upstream's `.pi/agent/sessions` alone (`rust/adapters/pi/src/paths.rs`).
-  `PI_SESSION_DIR`-style explicit configuration still wins.
+  `PI_AGENT_DIR`, `--pi-path`, `--pi-agent-dir`, or equivalent config still
+  wins.
 - This divergence lives entirely in `paths.rs`. Upstream's later pi work
   (`a26f5173` subagent artifact-transcript skipping in `loader.rs`, `a4a31c37`
   zero-valued empty-report totals in `report.rs`) touches different files and
@@ -444,14 +540,20 @@ Origins: `87597235` and full-date restoration `06d84397`.
 - Keep complete `YYYY-MM-DD` values visible in date-grouped tables whenever the
   table's minimum full-date layout fits. If it cannot fit, compact or split the
   date instead of replacing the day with an ellipsis.
+- Attach breakdown rows to their parent row's visual block with no intervening
+  separator: `push_attached` in `ccusage-terminal/src/table.rs` (`77d0cd26`),
+  used by all-agent per-agent/per-model breakdown rows and the projects
+  report. The same file carries a `ColumnKind` width model
+  (Primary/Detail/Models/Text/Numeric) replacing upstream's per-column aligns,
+  a 25-column Models content clamp, and `with_date_compaction_at` used by the
+  Codex report.
 
 Primary owners: `rust/crates/ccusage-adapter-all/src/report.rs` (rendering),
 `rust/crates/ccusage-cli-parser/src/parser.rs` (flag parsing),
 `rust/crates/ccusage-cli/src/types.rs` (`SharedArgs::show_models` / `breakdown`),
-and `rust/crates/ccusage-terminal/src/table.rs` (date layout). The
-`--with-models` flag is absent from `cli-help.json`'s all-agent option list, so
-it is not discoverable in help even though it parses; add it there when the flag
-next changes.
+and `rust/crates/ccusage-terminal/src/table.rs` (date layout, attached rows).
+`--with-models` is listed in `cli-help.json` for the all-agent and projects
+reports.
 
 ## Unified Project Filter
 
@@ -470,13 +572,20 @@ next changes.
   `path.cwd` / `session_v2.directory`, pi/omp `session` record `cwd`, Hermes
   `sessions.cwd`, Kimi Code `workspaces.json` roots and Kimi CLI
   `md5(work_dir)` session folders mapped through `kimi.json` (adds the `md5`
-  crate), Antigravity trajectory workspace URI. Claude filters by its
-  `~/.claude/projects/<slug>` directory (exact directory only, no
-  subdirectories); Codex skips session files whose `session_meta.cwd` does not
-  match and bypasses its grouped cache.
+  crate), Antigravity trajectory workspace URI. Claude records `cwd` per usage
+  record (empty, null, or wrong-typed values count as absent; a nonempty
+  recorded cwd wins over transcript-folder inference even when they disagree)
+  and matches it with the same directory-or-descendant semantics; only entries
+  with no `cwd` fall back to exact encoded-project-slug matching. Setting the
+  filter switches Claude to full-entry loading instead of the summary path,
+  and dedupe happens before the filter, so a copied transcript's surviving
+  copy decides inclusion. Codex skips session files whose `session_meta.cwd`
+  does not match.
 - Not wired (no local data on this machine): Gemini, Qwen, Goose, Copilot,
-  Droid, Kilo, Codebuff, Amp, OpenClaw, Grok, ZCode. Their entries carry
-  `cwd: None`, so they drop out of `--directory` reports.
+  Droid, Kilo, Codebuff, Amp, OpenClaw, Grok, ZCode, Cline, DeepSeek Harness.
+  Their entries carry `cwd: None`, so they drop out of `--directory` reports.
+  DeepSeek Harness parses a session-header cwd for display but deliberately
+  emits `cwd: None`; wiring it would be easy if a need arises.
 - The unified row cache that keyed on the project is not ported (see the cache
   section).
 - A bare `ccusage` and `ccusage .` read the `monthly` command sections of the
@@ -486,7 +595,8 @@ The cross-agent filter was originally spelled `--project`. Use `--directory` in 
 
 Primary owners: `rust/crates/ccusage-cli/src/types.rs`
 (`SharedArgs::project_matches` / `claude_project_slug`),
-`rust/crates/ccusage-cli-parser/src/parser.rs` (`parse_project_arg`),
+`rust/crates/ccusage-cli-parser/src/parser.rs` (`parse_directory_arg` /
+`resolve_project_directory`),
 `rust/adapters/common/src/pipeline.rs` (entry sources),
 `rust/adapters/claude/src/source.rs`, `rust/adapters/opencode/src/source.rs`,
 and `rust/adapters/codex/src/paths.rs` (`matches_directory`).
@@ -517,6 +627,20 @@ filters entries before grouping. See the [project report guide](docs/guide/proje
   Code already recorded are no longer counted twice. Codex uses
   `codex::projects::load_project_rows`. Output lives in
   `ccusage-adapter-all/src/report/projects.rs`.
+- Project loading does not resolve per-source config: `codex.defaults`,
+  source-specific paths, timezones, cost modes, and colon command sections do
+  not apply, and Codex speed is hard-coded to auto inside `load_project_rows`.
+  Named `pi.stores` do apply because they ride on the top-level shared args.
+  Treat this as the intended boundary unless a need arises.
+- The projects table honors the same Models-column opt-in as unified reports
+  (`--with-models` or `--breakdown`).
+- Grouping shells out to `git rev-parse --show-toplevel` with git environment
+  variables cleared; missing or non-directory paths yield no repository.
+  `--by-directory` skips repository grouping. Claude context validation is
+  strict: a recorded cwd is accepted only when re-slugging it reproduces the
+  transcript folder slug, conflicting cwds poison the context rather than
+  choosing one, and moved or deleted directories resolve only when the nearest
+  surviving ancestor stays inside the same git root.
 
 ## Devin CLI Source
 
@@ -550,8 +674,31 @@ trailers.
 - Devin has no trustworthy per-event cost in the local database. Do not embed
   SWE pricing in core here: list-rate estimates belong in the operator's
   `~/.claude/ccusage.json` under `defaults.pricingOverrides`, merged with the
-  existing overrides rather than replacing them. Missing third-party Devin
-  model IDs should warn as unpriced until the operator adds exact overrides.
+  existing overrides rather than replacing them. The config currently carries
+  the swe-1.6/1.7, swe-2, swe-2-flash, and swe-2-1 families in standard and
+  lightning variants across the effort tiers; enumerate them there, never in
+  core.
+- Third-party public model IDs with a Gemini effort suffix resolve to the base
+  catalog model (2026-11-30): `gemini_effort_base_model` in the Devin parser
+  strips `-low`/`-medium`/`-high`/`-xhigh` from `gemini-*` generation IDs and
+  adds `gemini/<base>` and bare `<base>` as fuzzy pricing candidates, so
+  `gemini-4-neon-high` prices at `gemini-4-neon` rates ($3/$15/$0.15 per
+  million — Neon's undiscounted list price). This supersedes the original
+  warn-until-exact-overrides policy for effort-suffixed Gemini IDs only;
+  other unknown third-party IDs still warn as unpriced, and the displayed
+  model stays the raw logged id. Test:
+  `prices_neon_high_at_gemini_neon_list_rates`.
+- Discovery covers every `cli*` directory under the Devin data root, not just
+  the two known channel names. Cross-database dedupe order is database
+  discovery order plus per-database `row_id` — there is no global row ordering
+  — and `--directory` filtering happens after dedupe, so the surviving copy's
+  working directory decides inclusion.
+- `DEVIN_ADAPTER_IMPLEMENTATION_PLAN.md` at the repo root is the retained
+  design/verification artifact for this adapter (`2c9fb9ce`). It is historical,
+  not a current contract: where it disagrees with this ledger (pricing scope,
+  out-of-scope lists), the ledger wins. `docs/guide/source-support-qa.md` still
+  claims Devin CLI is unsupported and Devin is missing from several docs source
+  lists — a known docs inconsistency to fix when those pages next change.
 - Files most likely to conflict on upstream merges: `rust/Cargo.toml` and
   `rust/Cargo.lock`, `rust/crates/ccusage-cli/src/agents.rs`,
   `rust/crates/ccusage-cli-parser/src/parser/agents.rs`, `cli-commands.json`,
@@ -576,6 +723,19 @@ Commit `563b9df1` limits development and test artifact growth.
 the dev profile, which the test profile inherits. `rust/.cargo/config.toml`
 also disables incremental compilation when Cargo discovers that config.
 
+## Operator Tooling
+
+- `scripts/install-release.sh` (`738ada80`) builds the release binary with the
+  flake-pinned LiteLLM snapshot prefetched into `~/.cache/ccusage-dev` and
+  atomically installs a real-file copy — not a symlink — to
+  `~/.local/bin/ccusage`, smoke-testing `--version` before the swap; `--pull`
+  fast-forwards the current branch from its tracking remote first. It never
+  sets `CCUSAGE_TELEMETRY_ENDPOINT`, but does not scrub an inherited one.
+  `rust/justfile` exposes `install`/`update` recipes wrapping it and a `sweep`
+  recipe (`5cc9d87e`) running cargo-sweep, which `nix/dev-shell.nix` provides.
+  Operator-only tooling; not upstream behavior and not user-facing ccusage
+  behavior.
+
 ## Antigravity Source
 
 Origins: personal heuristic `1c1cbfd0`, `925413c9`, `6a0db490`, `51c15779`;
@@ -595,10 +755,12 @@ retired in favor of upstream #1677; registry-id mappings `918ff024`.
   Antigravity calls once per conversation for background steps — identified by
   joining each usage's message id against the Antigravity CLI request logs,
   which record the served model per response id.
-- Personal also adds the `Gemini 3.5 Flash (High/Medium/Low)` display-name
-  effort arms to `normalize_antigravity_model` (upstream has them only for
-  3.6+), so text-named and id-named turns of the same model land on one
-  model id.
+- Retired claim: an earlier revision of this ledger said personal added
+  `Gemini 3.5 Flash (High/Medium/Low)` display-name effort arms to
+  `normalize_antigravity_model`. No such arms exist today — the display-name
+  effort families are upstream's 3.6/3.7/3.8 only — so 3.5 text-named effort
+  labels lose the effort suffix when normalized. Do not re-add without a
+  pricing need.
 - Drop both when upstream adds equivalent id mappings.
 - Keep the CLI, configuration schema, help, tests, and user-facing documentation
   for the adapter aligned.
@@ -606,7 +768,9 @@ retired in favor of upstream #1677; registry-id mappings `918ff024`.
   they survive in git history alongside the retired adapter.
 
 - 2026-11-29: upstream now maps `m50` to `gemini-3.1-flash-lite` itself; the
-  personal duplicate arm was dropped. `m149` remains personal.
+  personal duplicate arm was dropped. `m149` remains personal and is the only
+  personal arm in `model_name_from_id`'s downstream normalize table; it has no
+  dedicated regression test — add one when the adapter is next touched.
 
 Primary owner: `rust/adapters/antigravity` (upstream implementation).
 
