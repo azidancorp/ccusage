@@ -622,6 +622,51 @@ fn selects_codex_period_for_each_report_kind() {
 }
 
 #[test]
+fn prices_gpt_5_6_sol_at_the_rate_effective_for_each_event_timestamp() {
+    ccusage_test_support::install_pricing_snapshots();
+    let usage = |timestamp: &str| {
+        token_count_line(
+            timestamp,
+            "gpt-5.6-sol",
+            json!({"input_tokens": 100_000, "output_tokens": 0, "total_tokens": 100_000}),
+        )
+    };
+    let groups = load_rollouts(
+        &[(
+            "session-1.jsonl",
+            &[
+                usage("2026-08-20T23:59:59.000Z"),
+                usage("2026-08-21T00:00:00.000Z"),
+                usage("2026-12-01T00:00:00.000Z"),
+            ],
+        )],
+        AgentReportKind::Daily,
+    );
+    let pricing = PricingMap::load_embedded();
+    for (day, expected) in [
+        ("2026-08-20", 0.5),
+        ("2026-08-21", 0.4),
+        ("2026-12-01", 0.5),
+    ] {
+        let group = &groups[day];
+        assert_eq!(
+            group.models["gpt-5.6-sol"].timestamped_usage.len(),
+            1,
+            "{day} must retain its event timestamp"
+        );
+        let cost = crate::report::calculate_group_cost(
+            group,
+            Some(&pricing),
+            CodexSpeedPolicy::Auto,
+        );
+        assert!(
+            (cost - expected).abs() < 1e-9,
+            "{day}: {cost} != {expected}"
+        );
+    }
+}
+
+#[test]
 fn stores_timestamped_usage_only_for_time_dependent_models() {
     ccusage_test_support::install_pricing_snapshots();
     let line = |model: &str| {
