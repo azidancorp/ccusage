@@ -1173,3 +1173,65 @@ fn a_multiplier_only_override_keeps_the_scheduled_tier() {
     assert_eq!(overridden.long_context, scheduled.long_context);
     assert_eq!(overridden.fast_multiplier, 2.0);
 }
+
+#[test]
+fn gpt_5_6_sol_keeps_promotional_and_regular_rates_at_their_effective_times() {
+    crate::test_support::install_pricing_snapshots();
+    let pricing = PricingMap::load_embedded();
+    for model in ["gpt-5.6", "gpt-5.6-sol"] {
+        for (instant, input, output, cache_create, cache_read) in [
+            ("2026-08-20T23:59:59Z", 5e-6, 30e-6, 6.25e-6, 0.5e-6),
+            ("2026-08-21T00:00:00Z", 4e-6, 20e-6, 5e-6, 0.4e-6),
+            ("2026-11-30T23:59:59Z", 4e-6, 20e-6, 5e-6, 0.4e-6),
+            ("2026-12-01T00:00:00Z", 5e-6, 30e-6, 6.25e-6, 0.5e-6),
+        ] {
+            let rates = pricing.find_at(model, timestamp(instant)).unwrap();
+            for (actual, expected) in [
+                (rates.input, input),
+                (rates.output, output),
+                (rates.cache_create.unwrap(), cache_create),
+                (rates.cache_read.unwrap(), cache_read),
+            ] {
+                assert!(
+                    (actual - expected).abs() < 1e-15,
+                    "{model} at {instant}: {actual} != {expected}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn gpt_5_6_sol_long_context_cost_follows_the_usage_timestamp() {
+    crate::test_support::install_pricing_snapshots();
+    let pricing = PricingMap::load_embedded();
+    let candidates = [("gpt-5.6-sol", MatchKind::Exact)];
+    for (instant, expected) in [
+        ("2026-08-20T23:59:59Z", 3.045),
+        ("2026-08-21T00:00:00Z", 2.43),
+        ("2026-11-30T23:59:59Z", 2.43),
+        ("2026-12-01T00:00:00Z", 3.045),
+    ] {
+        let cost = crate::cost::price_entry(
+            crate::cost::EntryPricing {
+                granularity: crate::cost::UsageGranularity::Request,
+                usage: crate::TokenUsageRaw {
+                    input_tokens: 300_000,
+                    output_tokens: 1_000,
+                    ..Default::default()
+                },
+                reasoning_tokens: 0,
+                reported_model: Some("gpt-5.6-sol"),
+                candidates: &candidates,
+                stored_cost: None,
+                timestamp: Some(timestamp(instant)),
+            },
+            crate::cost::PriceTable::Calculate(&pricing),
+        )
+        .cost;
+        assert!(
+            (cost - expected).abs() < 1e-9,
+            "{instant}: {cost} != {expected}"
+        );
+    }
+}

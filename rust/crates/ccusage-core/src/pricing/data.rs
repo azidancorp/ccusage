@@ -813,6 +813,53 @@ const GROK_CODE_FAST_1: PricingSchedule = PricingSchedule {
     vendor: "xai",
 };
 
+const GPT_5_6_SOL_PROMO_MS: i64 = 1_787_270_400_000;
+const GPT_5_6_SOL_REGULAR_RESUMES_MS: i64 = 1_796_083_200_000;
+
+const GPT_5_6_SOL_REGULAR_RATES: ScheduledRates = ScheduledRates {
+    input: 5e-6,
+    output: 30e-6,
+    cache_create: 6.25e-6,
+    cache_read: 0.5e-6,
+    long_context: Some(whole_request(272_000, [10e-6, 45e-6, 12.5e-6, 25e-6, 1e-6])),
+};
+const GPT_5_6_SOL_PROMO_RATES: ScheduledRates = ScheduledRates {
+    input: 4e-6,
+    output: 20e-6,
+    cache_create: 5e-6,
+    cache_read: 0.4e-6,
+    long_context: Some(whole_request(272_000, [8e-6, 30e-6, 10e-6, 20e-6, 0.8e-6])),
+};
+const GPT_5_6_SOL_REGULAR: PricingSchedule = PricingSchedule {
+    cutoff_ms: 0,
+    peak_weekdays: 0..=6,
+    peak_hours: &[],
+    before: GPT_5_6_SOL_REGULAR_RATES,
+    off_peak: GPT_5_6_SOL_REGULAR_RATES,
+    peak: GPT_5_6_SOL_REGULAR_RATES,
+    successor: None,
+    follows_row: false,
+    flat_in_fast_mode: false,
+    vendor: "openai",
+};
+
+// NOTE(2026-12-01): OpenAI sold GPT-5.6 Sol at promotional rates from August 21 through November 30, 2026, then returned it to regular rates on December 1. LiteLLM's promotion-start and promotion-end corrections are e6a6016e3e9c, 2ad2bec0f078, and 5b59e4d801ae; neither announcement names an hour, so both changes start at 00:00 UTC. The gpt-5.6 alias routes to Sol, so both ids share this schedule.
+const GPT_5_6_SOL: PricingSchedule = PricingSchedule {
+    cutoff_ms: GPT_5_6_SOL_PROMO_MS,
+    peak_weekdays: 0..=6,
+    peak_hours: &[],
+    before: GPT_5_6_SOL_REGULAR_RATES,
+    off_peak: GPT_5_6_SOL_PROMO_RATES,
+    peak: GPT_5_6_SOL_PROMO_RATES,
+    successor: Some(Successor {
+        from_ms: GPT_5_6_SOL_REGULAR_RESUMES_MS,
+        schedule: &GPT_5_6_SOL_REGULAR,
+    }),
+    follows_row: false,
+    flat_in_fast_mode: false,
+    vendor: "openai",
+};
+
 // NOTE(2026-11-21, #2455): A schedule is a vendor's own price list, so on a recorded billing route it applies only to usage that vendor billed itself. These provider IDs name a vendor's own API: DeepSeek's, xAI's and Anthropic's LiteLLM provider IDs (https://docs.litellm.ai/docs/providers/deepseek, https://docs.litellm.ai/docs/providers/xai, https://docs.litellm.ai/docs/providers/anthropic) and DeepSeek Harness's `deepseek-official` and `deepseek-account` routes. Any other provider ID bills at its own flat rate.
 // NOTE(2026-11-21, #2226): Google's Gemini Developer API is recorded as `google` (models.dev, https://models.dev/providers/google) or `gemini` (https://docs.litellm.ai/docs/providers/gemini), and Google bills its dated price changes itself. Vertex AI is not one of them: it is a separate host, routed through `HOSTS_FOLLOWING_VENDOR_PRICES` instead.
 // NOTE(2026-11-21, #2226): Vertex AI lists the same dated Gemini price changes as Google's own API at https://cloud.google.com/vertex-ai/generative-ai/pricing. Vertex usage bills Vertex's own listing when the catalogue has one; when it falls back to Google's row, Google's schedule applies so the estimate never bills below Google's rate at the time.
@@ -824,6 +871,7 @@ pub(super) static DIRECT_BILLING_PROVIDERS: &[(&str, &str)] = &[
     ("deepseek-official", "deepseek"),
     ("deepseek-account", "deepseek"),
     ("xai", "xai"),
+    ("openai", "openai"),
     ("anthropic", "anthropic"),
     ("google", "google"),
     ("gemini", "google"),
@@ -838,6 +886,8 @@ pub(super) static SCHEDULES: &[(&str, PricingSchedule)] = &[
     ("deepseek-v4-pro", DEEPSEEK_V4_PRO),
     ("claude-sonnet-4-6", SONNET_4_6_1M_BETA),
     ("claude-opus-4-6", OPUS_4_6_1M_BETA),
+    ("gpt-5-6", GPT_5_6_SOL),
+    ("gpt-5-6-sol", GPT_5_6_SOL),
     ("grok-code-fast-1", GROK_CODE_FAST_1),
     ("grok-code-fast", GROK_CODE_FAST_1),
     ("grok-code-fast-1-0825", GROK_CODE_FAST_1),
