@@ -5,6 +5,7 @@ use ccusage_adapter_common::{
 };
 use ccusage_core::{Diagnostics, SkipKind};
 use std::{
+    borrow::Cow,
     ops::ControlFlow,
     path::Path,
     sync::{Arc, LazyLock},
@@ -18,14 +19,14 @@ use crate::{
     date_at,
     dedupe::{DedupEntry, DedupKey, Request},
     fast::LinePrefilter,
-    parse_ts_timestamp,
+    file_cache, parse_ts_timestamp,
     paths::extract_project,
     pricing::PricingHandle,
 };
 
 use super::{
     ClaudeEntry, DisplayModels, ParsedUsage, parse_usage_line,
-    record::{ClaudeUsageRecord, is_valid_usage_record},
+    record::{ClaudeUsageMessage, ClaudeUsageRecord, is_valid_usage_record},
     response_chain::ResponseChains,
 };
 
@@ -59,6 +60,7 @@ pub(super) struct Admitted<'a> {
     pub(super) record: ClaudeUsageRecord<'a>,
     timestamp: TimestampMs,
     advisors: crate::AdvisorUsages,
+    usage_limit_reset_time: Option<TimestampMs>,
 }
 
 fn has_usage_marker(line: &[u8]) -> bool {
@@ -88,11 +90,75 @@ pub(super) fn admit<'a>(json: &'a JsonText<'a>) -> std::result::Result<Admitted<
         },
         Err(Rejection::NullContract) => crate::AdvisorUsages::default(),
     };
+    let usage_limit_reset_time =
+        crate::load::usage_limit_reset_time_from_line_bytes(line, record.is_api_error_message);
     Ok(Admitted {
         record,
         timestamp,
         advisors,
+        usage_limit_reset_time,
     })
+}
+
+/// One admitted usage record before timezone, window, pricing, projection, or
+/// dedupe. Advisors remain nested in their parent so exact-state cache entries
+/// preserve record order without duplicating inherited fields.
+#[derive(Clone, Debug)]
+pub(crate) struct CanonicalUsageRecord {
+    pub(crate) key: DedupKey,
+    pub(crate) cwd: Option<String>,
+    pub(crate) timestamp_text: String,
+    pub(crate) version: Option<String>,
+    pub(crate) session_id: Option<String>,
+    pub(crate) cost_usd: Option<f64>,
+    pub(crate) raw_model: Option<String>,
+    pub(crate) usage: TokenUsageRaw,
+    pub(crate) advisors: Vec<(String, TokenUsageRaw)>,
+    pub(crate) is_sidechain: bool,
+    pub(crate) is_api_error_message: Option<bool>,
+    pub(crate) usage_limit_reset_time: Option<TimestampMs>,
+}
+
+impl CanonicalUsageRecord {
+    fn into_admitted(self) -> (DedupKey, Admitted<'static>) {
+        let timestamp = self.key.timestamp;
+        let usage = self.usage;
+        let advisors = crate::AdvisorUsages {
+            usages: self
+                .advisors
+                .into_iter()
+                .map(|(model, usage)| crate::advisor::AdvisorUsage { model, usage })
+                .collect(),
+            malformed: 0,
+        };
+        let record = ClaudeUsageRecord {
+            cwd: self.cwd,
+            timestamp: Cow::Owned(self.timestamp_text),
+            message: ClaudeUsageMessage {
+                usage: IteratedTokenUsage {
+                    usage,
+                    has_advisor_iteration: false,
+                },
+                model: self.raw_model,
+                id: None,
+            },
+            version: self.version.map(Cow::Owned),
+            session_id: self.session_id.map(Cow::Owned),
+            cost_usd: self.cost_usd,
+            request_id: None,
+            is_sidechain: Some(self.is_sidechain),
+            is_api_error_message: self.is_api_error_message,
+        };
+        (
+            self.key,
+            Admitted {
+                record,
+                timestamp,
+                advisors,
+                usage_limit_reset_time: self.usage_limit_reset_time,
+            },
+        )
+    }
 }
 
 pub(super) fn read_daily_usage_file_with_diagnostics(
@@ -103,14 +169,9 @@ pub(super) fn read_daily_usage_file_with_diagnostics(
     diagnostics: &Diagnostics,
 ) -> Vec<ClaudeEntry> {
     let mut models = DisplayModels::default();
-    read_usage_file(
-        path,
-        projects_root,
-        tz,
-        pricing,
-        diagnostics,
-        |parsed, _| parsed.into_daily(&mut models),
-    )
+    read_usage_file(path, projects_root, tz, pricing, diagnostics, |parsed| {
+        parsed.into_daily(&mut models)
+    })
 }
 
 struct FilePricing<'a> {
@@ -160,7 +221,7 @@ pub(crate) fn read_usage_file<E>(
     tz: &JiffTimeZone,
     pricing: PriceTable<'_>,
     diagnostics: &Diagnostics,
-    mut build: impl FnMut(ParsedUsage<'_>, &[u8]) -> E,
+    mut build: impl FnMut(ParsedUsage<'_>) -> E,
 ) -> Vec<E> {
     let project: Arc<str> = Arc::from(extract_project(path, projects_root));
     let mut file_pricing = FilePricing {
@@ -171,16 +232,18 @@ pub(crate) fn read_usage_file<E>(
         path,
         projects_root,
         diagnostics,
-        |key, admitted, line, entries| {
+        |key, admitted, entries| {
             let Admitted {
                 record: data,
                 timestamp,
                 advisors,
+                usage_limit_reset_time,
             } = admitted;
             let usage = data.message.usage.usage;
             let raw_model = data.message.model;
+            let cost_usd = data.cost_usd;
             let (cost, missing_pricing_model, estimated_pricing) =
-                file_pricing.price(raw_model.as_deref(), usage, data.cost_usd, timestamp);
+                file_pricing.price(raw_model.as_deref(), usage, cost_usd, timestamp);
             let recorded_session_id = data
                 .session_id
                 .is_some()
@@ -195,15 +258,14 @@ pub(crate) fn read_usage_file<E>(
                 cost,
                 missing_pricing_model,
                 estimated_pricing,
-                stored_cost: data
-                    .cost_usd
-                    .filter(|_| matches!(pricing, PriceTable::Auto(_))),
+                stored_cost: cost_usd.filter(|_| matches!(pricing, PriceTable::Auto(_))),
                 raw_model,
                 timestamp_text: data.timestamp,
                 version: data.version,
                 recorded_session_id,
-                cost_usd: data.cost_usd,
+                cost_usd,
                 is_api_error_message: data.is_api_error_message,
+                usage_limit_reset_time,
             };
             let advisors = advisors
                 .usages
@@ -229,11 +291,12 @@ pub(crate) fn read_usage_file<E>(
                         recorded_session_id: parent.recorded_session_id.clone(),
                         cost_usd: None,
                         is_api_error_message: parent.is_api_error_message,
+                        usage_limit_reset_time: parent.usage_limit_reset_time,
                     }
                 })
                 .collect::<Vec<_>>();
-            entries.push(build(parent, line));
-            entries.extend(advisors.into_iter().map(|advisor| build(advisor, line)));
+            entries.push(build(parent));
+            entries.extend(advisors.into_iter().map(|advisor| build(advisor)));
         },
     )
 }
@@ -304,7 +367,7 @@ pub(crate) fn read_claim_entries(
         path,
         projects_root,
         diagnostics,
-        |key, admitted, _, entries| {
+        |key, admitted, entries| {
             let Admitted {
                 record, advisors, ..
             } = admitted;
@@ -368,94 +431,141 @@ fn read_dedup_records<E>(
     path: &Path,
     projects_root: Option<&Path>,
     diagnostics: &Diagnostics,
-    mut build: impl FnMut(DedupKey, Admitted<'_>, &[u8], &mut Vec<E>),
+    mut build: impl FnMut(DedupKey, Admitted<'_>, &mut Vec<E>),
 ) -> Vec<E> {
-    let (path_session_id, _) = crate::paths::extract_session_parts(path, projects_root);
-    let path_session_id: Arc<str> = Arc::from(path_session_id);
-    let mut recorded_session_id = Arc::clone(&path_session_id);
-    let mut entries = Vec::new();
-    let mut response_chains = ResponseChains::new(&path_session_id);
-    let _ = jsonl::read(path, Some(diagnostics), READ_POLICY, |current, _, _| {
-        let line = current.bytes();
-        let Admitted {
-            record: mut data,
-            timestamp,
-            advisors,
-        } = match admit(current.json()) {
-            Ok(admitted) => admitted,
-            Err(Refusal::NotUsage) => {
-                if response_chains.is_tracking() {
-                    response_chains.link(line, false, !current.unterminated());
+    let state = file_cache::current_state(path);
+    let cached = state.and_then(|state| {
+        let hit = file_cache::lookup(path, state, projects_root);
+        #[cfg(test)]
+        if hit.is_none() {
+            file_cache::note_lookup_miss(path);
+        }
+        hit
+    });
+    let records = if let Some(cached) = cached {
+        diagnostics.restore(&cached.diagnostics);
+        cached.records
+    } else {
+        let local = diagnostics.isolated();
+        let (path_session_id, _) = crate::paths::extract_session_parts(path, projects_root);
+        let path_session_id: Arc<str> = Arc::from(path_session_id);
+        let mut recorded_session_id = Arc::clone(&path_session_id);
+        let mut records = Vec::new();
+        let mut response_chains = ResponseChains::new(&path_session_id);
+        let _ = jsonl::read(path, Some(&local), READ_POLICY, |current, _, _| {
+            let line = current.bytes();
+            let Admitted {
+                record: mut data,
+                timestamp,
+                advisors,
+                usage_limit_reset_time,
+            } = match admit(current.json()) {
+                Ok(admitted) => admitted,
+                Err(Refusal::NotUsage) => {
+                    if response_chains.is_tracking() {
+                        response_chains.link(line, false, !current.unterminated());
+                    }
+                    return ControlFlow::Continue(());
                 }
-                return ControlFlow::Continue(());
-            }
-            Err(Refusal::Rejected(Rejection::NullContract)) => {
-                return ControlFlow::Continue(());
-            }
-            Err(Refusal::Rejected(Rejection::Malformed)) => {
-                if response_chains.is_tracking() {
-                    response_chains.link(line, true, !current.unterminated());
+                Err(Refusal::Rejected(Rejection::NullContract)) => {
+                    return ControlFlow::Continue(());
                 }
-                crate::diagnostics::rejected(path, current, diagnostics);
-                return ControlFlow::Continue(());
-            }
-            Err(Refusal::InvalidTimestamp) => {
-                crate::diagnostics::invalid_timestamp(path, current.index, diagnostics);
-                return ControlFlow::Continue(());
-            }
-            Err(Refusal::UnrepresentableUsage) => {
-                if response_chains.is_tracking() {
-                    response_chains.link(line, true, !current.unterminated());
+                Err(Refusal::Rejected(Rejection::Malformed)) => {
+                    if response_chains.is_tracking() {
+                        response_chains.link(line, true, !current.unterminated());
+                    }
+                    crate::diagnostics::rejected(path, current, &local);
+                    return ControlFlow::Continue(());
                 }
-                diagnostics.record(ccusage_core::Skip::record(
+                Err(Refusal::InvalidTimestamp) => {
+                    crate::diagnostics::invalid_timestamp(path, current.index, &local);
+                    return ControlFlow::Continue(());
+                }
+                Err(Refusal::UnrepresentableUsage) => {
+                    if response_chains.is_tracking() {
+                        response_chains.link(line, true, !current.unterminated());
+                    }
+                    local.record(ccusage_core::Skip::record(
+                        path,
+                        ccusage_core::Skip::line_number(current.index),
+                        ccusage_core::SkipKind::InvalidData,
+                        "Claude token counts exceed the u64 range",
+                    ));
+                    return ControlFlow::Continue(());
+                }
+            };
+            for _ in 0..advisors.malformed {
+                local.record(ccusage_core::Skip::record(
                     path,
                     ccusage_core::Skip::line_number(current.index),
                     ccusage_core::SkipKind::InvalidData,
-                    "Claude token counts exceed the u64 range",
+                    "invalid advisor usage",
                 ));
-                return ControlFlow::Continue(());
             }
-        };
-        for _ in 0..advisors.malformed {
-            diagnostics.record(ccusage_core::Skip::record(
-                path,
-                ccusage_core::Skip::line_number(current.index),
-                ccusage_core::SkipKind::InvalidData,
-                "invalid advisor usage",
-            ));
-        }
-        let IteratedTokenUsage { usage, .. } = data.message.usage;
-        let session_id = if let Some(session_id) = data.session_id.as_deref() {
-            if recorded_session_id.as_ref() != session_id {
-                recorded_session_id = Arc::from(session_id);
-            }
-            Arc::clone(&recorded_session_id)
-        } else {
-            Arc::clone(&path_session_id)
-        };
-        let response = match (&data.request_id, &data.message.id) {
-            (None, Some(message_id)) => {
-                response_chains.response_key(line, &session_id, message_id, &usage)
-            }
-            _ => None,
-        };
-        let key = DedupKey {
-            timestamp,
-            session_id,
-            message_id: data.message.id.take().map(String::into_boxed_str),
-            request: Request::new(data.request_id.take(), response),
-        };
-        build(
-            key,
-            Admitted {
-                record: data,
+            let IteratedTokenUsage { usage, .. } = data.message.usage;
+            let session_id = if let Some(session_id) = data.session_id.as_deref() {
+                if recorded_session_id.as_ref() != session_id {
+                    recorded_session_id = Arc::from(session_id);
+                }
+                Arc::clone(&recorded_session_id)
+            } else {
+                Arc::clone(&path_session_id)
+            };
+            let response = match (&data.request_id, &data.message.id) {
+                (None, Some(message_id)) => {
+                    response_chains.response_key(line, &session_id, message_id, &usage)
+                }
+                _ => None,
+            };
+            let key = DedupKey {
                 timestamp,
-                advisors,
-            },
-            line,
-            &mut entries,
-        );
-        ControlFlow::<()>::Continue(())
-    });
+                session_id,
+                message_id: data.message.id.take().map(String::into_boxed_str),
+                request: Request::new(data.request_id.take(), response),
+            };
+            records.push(CanonicalUsageRecord {
+                key,
+                cwd: data.cwd,
+                timestamp_text: data.timestamp.into_owned(),
+                version: data.version.map(Cow::into_owned),
+                session_id: data.session_id.map(Cow::into_owned),
+                cost_usd: data.cost_usd,
+                raw_model: data.message.model,
+                usage,
+                advisors: advisors
+                    .usages
+                    .into_iter()
+                    .map(|advisor| (advisor.model, advisor.usage))
+                    .collect(),
+                is_sidechain: data.is_sidechain == Some(true),
+                is_api_error_message: data.is_api_error_message,
+                usage_limit_reset_time,
+            });
+            ControlFlow::<()>::Continue(())
+        });
+        if let Some(state) = state {
+            let successful = local.skipped(SkipKind::Unreadable) == 0
+                && local.skipped(SkipKind::ReadInterrupted) == 0;
+            if successful && file_cache::current_state(path) == Some(state) {
+                file_cache::insert(
+                    path,
+                    state,
+                    projects_root,
+                    &file_cache::CachedRead {
+                        records: records.clone(),
+                        diagnostics: local.snapshot(),
+                    },
+                );
+            }
+        }
+        diagnostics.merge(&local);
+        records
+    };
+
+    let mut entries = Vec::new();
+    for record in records {
+        let (key, admitted) = record.into_admitted();
+        build(key, admitted, &mut entries);
+    }
     entries
 }

@@ -223,7 +223,7 @@ impl Request {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct DedupKey {
     pub(super) timestamp: TimestampMs,
     pub(super) session_id: Arc<str>,

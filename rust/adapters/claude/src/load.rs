@@ -309,6 +309,7 @@ fn load_entries_with_mode(
         loaded_files
     };
     if loaded_files.is_empty() {
+        crate::file_cache::flush();
         return Ok(DedupedEntries {
             detected: pruned.iter().any(|file| daily::has_usage(file)),
             ..DedupedEntries::default()
@@ -331,6 +332,7 @@ fn load_entries_with_mode(
         format!("Kept {} usage entries after deduplication", entries.len()),
     );
     let detected = !entries.is_empty() || pruned.iter().any(|file| daily::has_usage(file));
+    crate::file_cache::flush();
     Ok(DedupedEntries {
         entries,
         copies,
@@ -393,47 +395,37 @@ pub(super) fn read_usage_file_with_diagnostics(
     let (session_id, project_path) = extract_session_parts(path, projects_root);
     let session_id: Arc<str> = Arc::from(session_id);
     let project_path: Arc<str> = Arc::from(project_path);
-    daily::read_usage_file(
-        path,
-        projects_root,
-        tz,
-        pricing,
-        diagnostics,
-        |parsed, line| {
-            let model = daily::ParsedUsage::display_model(parsed.raw_model.clone(), &parsed.usage);
-            ClaudeEntry {
-                source_timestamp: parsed.timestamp_text.into_owned(),
-                recorded_session_id: parsed.recorded_session_id,
-                original_model: parsed.raw_model,
-                request: parsed.key.request,
-                is_sidechain: parsed.is_sidechain,
-                entry: LoadedEntry {
-                    cwd: parsed.cwd.map(Arc::from),
-                    model,
-                    usage_limit_reset_time: usage_limit_reset_time_from_line_bytes(
-                        line,
-                        parsed.is_api_error_message,
-                    ),
-                    usage: parsed.usage,
-                    message_id: parsed.key.message_id.map(String::from),
-                    version: parsed.version.map(Cow::into_owned),
-                    recorded_cost: parsed.cost_usd,
-                    timestamp: parsed.key.timestamp,
-                    date: parsed.date,
-                    project: parsed.project,
-                    session_id: Arc::clone(&session_id),
-                    project_path: Arc::clone(&project_path),
-                    cost: parsed.cost,
-                    extra_total_tokens: 0,
-                    credits: None,
-                    message_count: None,
-                    missing_pricing_model: parsed.missing_pricing_model,
-                    estimated_pricing: parsed.estimated_pricing,
-                    stored_cost: parsed.stored_cost,
-                },
-            }
-        },
-    )
+    daily::read_usage_file(path, projects_root, tz, pricing, diagnostics, |parsed| {
+        let model = daily::ParsedUsage::display_model(parsed.raw_model.clone(), &parsed.usage);
+        ClaudeEntry {
+            source_timestamp: parsed.timestamp_text.into_owned(),
+            recorded_session_id: parsed.recorded_session_id,
+            original_model: parsed.raw_model,
+            request: parsed.key.request,
+            is_sidechain: parsed.is_sidechain,
+            entry: LoadedEntry {
+                cwd: parsed.cwd.map(Arc::from),
+                model,
+                usage_limit_reset_time: parsed.usage_limit_reset_time,
+                usage: parsed.usage,
+                message_id: parsed.key.message_id.map(String::from),
+                version: parsed.version.map(Cow::into_owned),
+                recorded_cost: parsed.cost_usd,
+                timestamp: parsed.key.timestamp,
+                date: parsed.date,
+                project: parsed.project,
+                session_id: Arc::clone(&session_id),
+                project_path: Arc::clone(&project_path),
+                cost: parsed.cost,
+                extra_total_tokens: 0,
+                credits: None,
+                message_count: None,
+                missing_pricing_model: parsed.missing_pricing_model,
+                estimated_pricing: parsed.estimated_pricing,
+                stored_cost: parsed.stored_cost,
+            },
+        }
+    })
 }
 
 pub(super) fn usage_limit_reset_time_from_line_bytes(

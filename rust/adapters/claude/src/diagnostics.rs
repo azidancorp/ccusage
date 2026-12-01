@@ -57,7 +57,7 @@ mod tests {
             &jiff::tz::TimeZone::UTC,
             PriceTable::for_map(CostMode::Auto, &pricing),
             &diagnostics,
-            |_, _| (),
+            |_| (),
         );
         assert!(entries.is_empty());
 

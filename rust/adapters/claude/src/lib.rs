@@ -11,6 +11,7 @@ mod commands;
 mod daily;
 mod dedupe;
 mod diagnostics;
+mod file_cache;
 mod load;
 mod mirror_claims;
 mod paths;

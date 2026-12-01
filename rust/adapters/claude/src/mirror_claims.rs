@@ -80,6 +80,7 @@ pub(super) fn read_claiming_files<E: DedupEntry + Send>(
             .iter()
             .any(|file| !claim_paths.contains(file) && has_usage(file));
     }
+    crate::file_cache::flush();
     Ok(ClaimingFiles {
         report,
         pruned_usage,
@@ -113,6 +114,7 @@ pub(super) fn scan_windowed_sessions(
             read,
         )
     };
+    crate::file_cache::flush();
     Ok(windowed_sessions(files, shared))
 }
 

@@ -2,7 +2,7 @@ use ccusage_core::Diagnostics;
 use std::{borrow::Cow, path::PathBuf, sync::Arc};
 
 use crate::{
-    Result, Speed, TokenUsageRaw, UsageSummary,
+    Result, Speed, TimestampMs, TokenUsageRaw, UsageSummary,
     cli::{IsoDate, SharedArgs},
     fast::suffix_string,
 };
@@ -24,7 +24,8 @@ mod response_chain;
 use accumulate::summarize_daily_entries;
 use read::read_daily_usage_file_with_diagnostics;
 pub(super) use read::{
-    ClaimEntry, find_mirror_sessions, has_usage, read_claim_entries, read_usage_file,
+    CanonicalUsageRecord, ClaimEntry, find_mirror_sessions, has_usage, read_claim_entries,
+    read_usage_file,
 };
 pub(super) use record::parse_usage_line;
 use record::{ClaudeEntry, RecordedCost};
@@ -125,6 +126,7 @@ fn finish_daily_files(
     });
     let detected = !deduped.entries.is_empty() || pruned_usage();
     deduped.retain_entries_in(&ccusage_core::ReportWindow::from_shared(shared));
+    crate::file_cache::flush();
     DailyEntries { deduped, detected }
 }
 
@@ -162,6 +164,7 @@ pub(super) struct ParsedUsage<'a> {
     pub(super) recorded_session_id: Option<Arc<str>>,
     pub(super) cost_usd: Option<f64>,
     pub(super) is_api_error_message: Option<bool>,
+    pub(super) usage_limit_reset_time: Option<TimestampMs>,
 }
 
 impl ParsedUsage<'_> {
