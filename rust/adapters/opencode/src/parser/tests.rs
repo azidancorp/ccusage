@@ -706,6 +706,94 @@ fn calculates_cost_for_k2p6_when_opencode_stores_zero_cost() {
 }
 
 #[test]
+fn calculates_k2p5_at_standard_kimi_k25_rates() {
+    ccusage_test_support::install_pricing_snapshots();
+    let mut pricing = PricingMap::default();
+    pricing.load_json(
+        r#"{
+            "moonshot/kimi-k2.5": {
+                "input_cost_per_token": 0.0000006,
+                "output_cost_per_token": 0.000003,
+                "cache_read_input_token_cost": 0.0000001
+            }
+        }"#,
+    );
+    let entry = message_value_to_entry(
+        message(json!({
+            "id": "message-a",
+            "sessionID": "session-a",
+            "providerID": "kimi-for-coding",
+            "modelID": "k2p5",
+            "time": { "created": 1767312000000i64 },
+            "tokens": {
+                "input": 100,
+                "output": 10,
+                "cache": { "read": 50 }
+            },
+            "cost": 0
+        })),
+        None,
+        None,
+        &jiff::tz::TimeZone::UTC,
+        CostMode::Auto,
+        ccusage_core::cost::PriceTable::Auto(&pricing),
+    )
+    .unwrap()
+    .unwrap();
+
+    assert!(
+        (entry.cost - 0.000095).abs() < 1e-12,
+        "k2p5 cost was {}",
+        entry.cost
+    );
+    assert_eq!(entry.missing_pricing_model, None);
+}
+
+#[test]
+fn prices_free_muse_spark_contributor_at_full_muse_spark_rates() {
+    ccusage_test_support::install_pricing_snapshots();
+    let mut pricing = PricingMap::default();
+    pricing.load_json(
+        r#"{
+            "meta/muse-spark-1.2": {
+                "input_cost_per_token": 0.00000125,
+                "output_cost_per_token": 0.00000425,
+                "cache_read_input_token_cost": 0.00000015
+            }
+        }"#,
+    );
+    let entry = message_value_to_entry(
+        message(json!({
+            "id": "message-a",
+            "sessionID": "session-a",
+            "providerID": "opencode",
+            "modelID": "muse-spark-1.2-contributor-free",
+            "time": { "created": 1767312000000i64 },
+            "tokens": {
+                "input": 100,
+                "output": 10,
+                "cache": { "read": 50 }
+            },
+            "cost": 0
+        })),
+        None,
+        None,
+        &jiff::tz::TimeZone::UTC,
+        CostMode::Auto,
+        ccusage_core::cost::PriceTable::Auto(&pricing),
+    )
+    .unwrap()
+    .unwrap();
+
+    assert!(
+        (entry.cost - 0.000175).abs() < 1e-12,
+        "muse-spark cost was {}",
+        entry.cost
+    );
+    assert_eq!(entry.missing_pricing_model, None);
+}
+
+#[test]
 fn snapshots_message_to_entry_variants_and_model_candidates() {
     ccusage_test_support::install_pricing_snapshots();
     let tz = ccusage_core::resolve_tz(Some(&ccusage_core::cli::ReportTimezone::UTC));

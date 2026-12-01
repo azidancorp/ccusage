@@ -88,7 +88,7 @@ Those rows are priced from the `opus` alias, so their cost can differ from the C
 
 `--mode auto` uses a positive recorded cost when available and otherwise prices tokens. `--mode calculate` always prices tokens, ignoring recorded cost. `--mode display` shows recorded cost only; tokens without a recorded cost contribute $0.
 
-OpenCode uses `cost: 0` as an unknown-cost sentinel, so Auto still calculates those entries. Model aliases (for example, `gemini-3-pro-high` → `gemini-3-pro-preview`) are resolved automatically. See [Cost Modes](/guide/cost-modes).
+OpenCode uses `cost: 0` as an unknown-cost sentinel, so Auto still calculates those entries. Model aliases (for example, `gemini-3-pro-high` → `gemini-3-pro-preview`, `k2p5` → Moonshot Kimi K2.5, and `muse-spark-1.2-contributor-free` → the full-rate Muse Spark 1.2 listing) are resolved automatically. See [Cost Modes](/guide/cost-modes).
 
 ## Troubleshooting
 

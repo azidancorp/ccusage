@@ -539,7 +539,9 @@ fn open_code_model_candidates(model: &str, provider: &str) -> Vec<(String, Match
 fn resolve_open_code_model_name(model: &str) -> String {
     match model {
         "gemini-3-pro-high" => "gemini-3-pro-preview".to_string(),
+        "k2p5" => "moonshot/kimi-k2.5".to_string(),
         "k2p6" => "kimi-k2.6".to_string(),
+        "muse-spark-1.2-contributor-free" => "meta/muse-spark-1.2".to_string(),
         _ => model.to_string(),
     }
 }

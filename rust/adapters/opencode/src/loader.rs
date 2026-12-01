@@ -79,7 +79,7 @@ pub(super) fn load_entries_with_native_sessions_with_diagnostics(
 }
 
 /// Bump when the entries OpenCode loads for unchanged files can change.
-const CACHE_DISCRIMINATOR: &str = "opencode-entries-personal-v1";
+const CACHE_DISCRIMINATOR: &str = "opencode-entries-personal-v3";
 
 /// Every file whose state decides the loaded entries: each directory's
 /// database with its write-ahead log, and the legacy message files.
