@@ -517,6 +517,8 @@ fn model_candidates(entry: &KimiUsageEntry) -> Vec<(String, MatchKind)> {
         );
     } else if is_kimi_k3_slug(&entry.model) {
         candidates.insert(0, ("moonshot/kimi-k3".into(), MatchKind::Exact));
+    } else if let Some(model) = kimi_k31_pricing_model(&entry.model) {
+        candidates.insert(0, (model.into(), MatchKind::Exact));
     }
     let kind = if is_kimi_for_coding_migrating_slug(&entry.model) {
         candidates.push((
@@ -560,6 +562,16 @@ fn is_kimi_k3_slug(model: &str) -> bool {
         model.trim().to_ascii_lowercase().as_str(),
         "k3" | "k3-256k" | "kimi-code/k3" | "kimi-code/k3-256k"
     )
+}
+
+fn kimi_k31_pricing_model(model: &str) -> Option<&'static str> {
+    match model.trim().to_ascii_lowercase().as_str() {
+        "k3.1-pro" | "kimi-code/k3.1-pro" => Some("moonshot/kimi-k3.1-pro"),
+        "k3.1-pro-highspeed" | "kimi-code/k3.1-pro-highspeed" => {
+            Some("moonshot/kimi-k3.1-pro-highspeed")
+        }
+        _ => None,
+    }
 }
 
 fn kimi_for_coding_pricing_model(timestamp: TimestampMs) -> &'static str {
@@ -834,5 +846,58 @@ mod pricing_identity_tests {
                 "kimi-for-coding"
             ]
         );
+    }
+
+    #[test]
+    fn prices_k31_slugs_at_their_moonshot_rates() {
+        ccusage_test_support::install_pricing_snapshots();
+        let mut pricing = ccusage_core::PricingMap::default();
+        pricing.load_json(
+            r#"{
+                "moonshot/kimi-k3.1-pro": {
+                    "input_cost_per_token": 0.000002,
+                    "output_cost_per_token": 0.00001,
+                    "cache_creation_input_token_cost": 0.000002,
+                    "cache_read_input_token_cost": 0.0000002
+                },
+                "moonshot/kimi-k3.1-pro-highspeed": {
+                    "input_cost_per_token": 0.000004,
+                    "output_cost_per_token": 0.00002,
+                    "cache_creation_input_token_cost": 0.000004,
+                    "cache_read_input_token_cost": 0.0000002
+                }
+            }"#,
+        );
+        let usage = TokenUsageRaw {
+            input_tokens: 100,
+            output_tokens: 50,
+            cache_creation_input_tokens: 20,
+            cache_read_input_tokens: 10,
+            speed: None,
+            cache_creation: None,
+        };
+        for (model, expected) in [
+            ("k3.1-pro", 0.000742),
+            ("k3.1-pro-highspeed", 0.001482),
+        ] {
+            let entry = KimiUsageEntry {
+                timestamp: ccusage_core::parse_ts_timestamp("2026-11-17T10:00:00Z").unwrap(),
+                session_id: "s".into(),
+                model: model.into(),
+                logged_model: None,
+                cwd: None,
+                stream_id: MAIN_STREAM_ID.into(),
+                message_id: None,
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                cache_creation_tokens: usage.cache_creation_input_tokens,
+                cache_read_tokens: usage.cache_read_input_tokens,
+                report_remainder: 0,
+            };
+            let (cost, missing, _) =
+                price_kimi_usage(&entry, PriceTable::Calculate(&pricing), usage);
+            assert!((cost - expected).abs() < 1e-12, "{model} cost was {cost}");
+            assert_eq!(missing, None, "{model}");
+        }
     }
 }
