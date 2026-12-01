@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn grouped_usage_cache_shape_round_trips_through_json() {
+    let mut group = CodexGroup::default();
+    let model = group.models.entry("gpt-5".to_string()).or_default();
+    model.usage.input_tokens = 10;
+    model.configured_copy_usage.insert(
+        ConfiguredTiers::from(Some(CodexServiceTier::Fast)),
+        CodexUsageBucket::default(),
+    );
+    model
+        .timestamped_usage
+        .insert(1, CodexTimestampedUsage::default());
+    let raw = serde_json::to_string(&group).unwrap();
+    let decoded: CodexGroup = serde_json::from_str(&raw).unwrap();
+    assert_eq!(decoded.models["gpt-5"].usage.input_tokens, 10);
+    assert_eq!(decoded.models["gpt-5"].configured_copy_usage.len(), 1);
+    assert_eq!(decoded.models["gpt-5"].timestamped_usage.len(), 1);
+}
+
+#[test]
 fn tier_addition_saturates_and_keeps_each_tier_separate() {
     let mut first = TierBuckets::default();
     first[CodexServiceTier::Fast].input_tokens = u64::MAX - 1;

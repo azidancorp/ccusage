@@ -46,7 +46,7 @@ impl CodexUsageCandidate {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CodexServiceTier {
     Standard,
     Fast,
@@ -119,14 +119,14 @@ impl CodexTokenUsageEvent {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CodexTimestampedUsage {
     pub(crate) usage: CodexUsageBucket,
     pub(crate) tier_usage: TierBuckets,
     pub(crate) configured_copy_usage: BTreeMap<ConfiguredTiers, CodexUsageBucket>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CodexModelUsage {
     pub(crate) usage: CodexUsageBucket,
     pub(crate) tier_usage: TierBuckets,
@@ -154,7 +154,7 @@ impl CodexModelUsage {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CodexGroup {
     pub input_tokens: u64,
     pub cached_input_tokens: u64,

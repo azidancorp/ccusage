@@ -2,7 +2,7 @@ use std::ops::{Add, AddAssign, Index, IndexMut};
 
 use super::{CodexRawUsage, CodexServiceTier};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CodexUsageBucket {
     pub input_tokens: u64,
     pub cached_input_tokens: u64,
@@ -79,7 +79,7 @@ impl Add for CodexUsageBucket {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TierBuckets([CodexUsageBucket; 4]);
 
 impl CodexServiceTier {
@@ -93,7 +93,18 @@ impl CodexServiceTier {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub(crate) struct ConfiguredTiers(u8);
 
 impl ConfiguredTiers {

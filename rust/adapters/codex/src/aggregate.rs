@@ -31,6 +31,73 @@ struct CodexAggregateRun<'a> {
     diagnostics: &'a Diagnostics,
 }
 
+const REPORT_CACHE_DISCRIMINATOR: &str = "codex-grouped-report-personal-v1";
+const REPORT_CACHE_POLICY: &str = "exact-files-pricing-shape-v1";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CachedCodexReport {
+    policy: String,
+    model_shapes: BTreeMap<String, CachedModelShape>,
+    groups: BTreeMap<String, CodexGroup>,
+    diagnostics: ccusage_core::DiagnosticsSnapshot,
+    detected: bool,
+}
+
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct CachedModelShape {
+    grouped_name: String,
+    long_context_threshold: u64,
+    time_dependent: bool,
+}
+
+fn model_shape(logged: &str, pricing: Option<&PricingMap>) -> CachedModelShape {
+    match pricing {
+        Some(table) => {
+            let identity = table.pricing_identity(logged);
+            CachedModelShape {
+                grouped_name: identity.name.into_owned(),
+                long_context_threshold: identity.handle.map_or(
+                    crate::pricing::DEFAULT_LONG_CONTEXT_THRESHOLD_TOKENS,
+                    |handle| {
+                        handle.with_rates_at(None, |entry| entry.long_context_split_threshold())
+                    },
+                ),
+                time_dependent: identity
+                    .handle
+                    .is_some_and(|handle| handle.is_time_dependent()),
+            }
+        }
+        None => CachedModelShape {
+            grouped_name: crate::model_aliases::resolve_model_name(logged).into_owned(),
+            long_context_threshold: crate::pricing::DEFAULT_LONG_CONTEXT_THRESHOLD_TOKENS,
+            time_dependent: false,
+        },
+    }
+}
+
+fn model_shapes_for_files(
+    files: &[PathBuf],
+    pricing: Option<&PricingMap>,
+) -> Option<BTreeMap<String, CachedModelShape>> {
+    crate::file_cache::cached_logged_models(files).map(|models| {
+        models
+            .into_iter()
+            .map(|logged| {
+                let shape = model_shape(&logged, pricing);
+                (logged, shape)
+            })
+            .collect()
+    })
+}
+
+fn pricing_shapes_match(
+    files: &[PathBuf],
+    pricing: Option<&PricingMap>,
+    cached: &BTreeMap<String, CachedModelShape>,
+) -> bool {
+    model_shapes_for_files(files, pricing).is_some_and(|current| current == *cached)
+}
+
 pub(super) fn load_groups_with_diagnostics(
     shared: &SharedArgs,
     kind: AgentReportKind,
@@ -55,19 +122,84 @@ pub(super) fn load_groups_from_sources_with_diagnostics(
     pricing: Option<&PricingMap>,
     diagnostics: &Diagnostics,
 ) -> Result<(BTreeMap<String, CodexGroup>, bool)> {
-    let source_refs = sources.iter().collect::<Vec<_>>();
+    let scan = diagnostics.isolated();
+    let file_groups = paths::collect_deduped_codex_usage_files(sources, &scan);
+    let files = file_groups
+        .iter()
+        .flat_map(|group| group.files.iter().cloned())
+        .collect::<Vec<_>>();
+    let signature = ccusage_adapter_common::cache::create_file_state_signature(
+        &files,
+        &[
+            format!("policy={REPORT_CACHE_POLICY}"),
+            format!("start_of_week={start_of_week:?}"),
+            format!("sources={sources:?}"),
+        ],
+    );
+    if let Some((cached_signature, cached)) =
+        ccusage_adapter_common::cache::read_source_value_cache_entry::<CachedCodexReport>(
+            "codex",
+            kind,
+            shared,
+            REPORT_CACHE_DISCRIMINATOR,
+        )
+        && cached_signature == signature
+        && cached.policy == REPORT_CACHE_POLICY
+        && pricing_shapes_match(&files, pricing, &cached.model_shapes)
+    {
+        diagnostics.restore(&cached.diagnostics);
+        return Ok((cached.groups, cached.detected));
+    }
+
+    let local = diagnostics.isolated();
+    local.merge(&scan);
+    let source_refs = file_groups
+        .iter()
+        .map(|group| &group.source)
+        .collect::<Vec<_>>();
     let mut discover = |emit: &mut dyn FnMut(usize, PathBuf)| {
-        paths::visit_deduped_codex_usage_files(sources, diagnostics, emit);
+        for (group_index, group) in file_groups.iter().enumerate() {
+            for file in &group.files {
+                emit(group_index, file.clone());
+            }
+        }
     };
-    aggregate_discovered(
+    let result = aggregate_discovered(
         &source_refs,
         shared,
         kind,
         start_of_week,
         pricing,
-        diagnostics,
+        &local,
         &mut discover,
-    )
+    );
+    diagnostics.merge(&local);
+    let (groups, detected) = result?;
+    let unchanged_while_loading = ccusage_adapter_common::cache::create_file_state_signature(
+        &files,
+        &[
+            format!("policy={REPORT_CACHE_POLICY}"),
+            format!("start_of_week={start_of_week:?}"),
+            format!("sources={sources:?}"),
+        ],
+    ) == signature;
+    if unchanged_while_loading && let Some(model_shapes) = model_shapes_for_files(&files, pricing) {
+        ccusage_adapter_common::cache::write_source_value_cache_entry(
+            "codex",
+            kind,
+            shared,
+            REPORT_CACHE_DISCRIMINATOR,
+            &signature,
+            &CachedCodexReport {
+                policy: REPORT_CACHE_POLICY.to_string(),
+                model_shapes,
+                groups: groups.clone(),
+                diagnostics: local.snapshot(),
+                detected,
+            },
+        );
+    }
+    Ok((groups, detected))
 }
 
 pub(super) fn select_session_files(

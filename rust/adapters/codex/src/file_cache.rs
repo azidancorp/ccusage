@@ -23,15 +23,13 @@ use ccusage_adapter_common::cache::{FileState, file_state, usage_cache_path};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CodexServiceTier, TimestampMs,
-    parser::CodexForkReplay,
-    replay::CodexSessionMetadata,
+    CodexServiceTier, TimestampMs, parser::CodexForkReplay, replay::CodexSessionMetadata,
     types::CodexTokenUsageEvent,
 };
 
 /// Bump when parser output, replay filtering or the stored shape changes.
-const CACHE_VERSION: u32 = 1;
-const CACHE_FILE: &str = "codex-file-events-personal-v1.json";
+const CACHE_VERSION: u32 = 2;
+const CACHE_FILE: &str = "codex-file-events-personal-v2.json";
 /// Distinct reads kept per file (plain, metadata, replayed, compaction history).
 const MAX_VARIANTS_PER_FILE: usize = 6;
 
@@ -76,6 +74,18 @@ pub(super) fn current_state(path: &Path) -> Option<FileState> {
     file_state(path)
 }
 
+/// Logged model names in cached reads of `files`, or `None` when any file has
+/// no cached read. Used only as a conservative pricing-shape validation input.
+pub(super) fn cached_logged_models(files: &[std::path::PathBuf]) -> Option<Vec<String>> {
+    let store = store()?;
+    let store = store.lock().ok()?;
+    let mut models = std::collections::BTreeSet::new();
+    for path in files {
+        models.extend(store.logged_models.get(&key(path))?.iter().cloned());
+    }
+    Some(models.into_iter().collect())
+}
+
 pub(super) fn lookup(path: &Path, state: FileState, variant: u64) -> Option<CachedRead> {
     let store = store()?;
     let store = store.lock().ok()?;
@@ -104,6 +114,11 @@ pub(super) fn insert(path: &Path, state: FileState, variant: u64, read: &CachedR
         variant,
         read: StoredRead::from_read(read),
     });
+    store
+        .logged_models
+        .entry(key(path))
+        .or_default()
+        .extend(read.events.iter().map(|event| event.model.clone()));
     store.dirty = true;
 }
 
@@ -128,11 +143,13 @@ pub(super) fn flush() {
     let disk = DiskCache {
         version: CACHE_VERSION,
         files: std::mem::take(&mut store.files),
+        logged_models: std::mem::take(&mut store.logged_models),
     };
     if let Ok(raw) = serde_json::to_vec(&disk) {
         write_atomically(&path, &raw);
     }
     store.files = disk.files;
+    store.logged_models = disk.logged_models;
     store.dirty = false;
 }
 
@@ -145,7 +162,9 @@ fn write_atomically(path: &Path, raw: &[u8]) {
     }
     let temporary = parent.join(format!(
         ".{}.{}.tmp",
-        path.file_name().and_then(|name| name.to_str()).unwrap_or("cache"),
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("cache"),
         std::process::id()
     ));
     if std::fs::write(&temporary, raw).is_ok() && std::fs::rename(&temporary, path).is_err() {
@@ -159,6 +178,7 @@ fn key(path: &Path) -> String {
 
 struct Store {
     files: HashMap<String, Vec<StoredEntry>>,
+    logged_models: HashMap<String, std::collections::BTreeSet<String>>,
     dirty: bool,
 }
 
@@ -169,14 +189,15 @@ fn store() -> Option<&'static Mutex<Store>> {
     STORE
         .get_or_init(|| {
             let path = usage_cache_path(CACHE_FILE)?;
-            let files = std::fs::read(&path)
+            let (files, logged_models) = std::fs::read(&path)
                 .ok()
                 .and_then(|raw| serde_json::from_slice::<DiskCache>(&raw).ok())
                 .filter(|disk| disk.version == CACHE_VERSION)
-                .map(|disk| disk.files)
+                .map(|disk| (disk.files, disk.logged_models))
                 .unwrap_or_default();
             Some(Mutex::new(Store {
                 files,
+                logged_models,
                 dirty: false,
             }))
         })
@@ -187,6 +208,8 @@ fn store() -> Option<&'static Mutex<Store>> {
 struct DiskCache {
     version: u32,
     files: HashMap<String, Vec<StoredEntry>>,
+    #[serde(default)]
+    logged_models: HashMap<String, std::collections::BTreeSet<String>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
