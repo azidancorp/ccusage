@@ -677,3 +677,62 @@ fn a_raw_id_override_beats_a_configured_alias_for_a_labeled_model() {
     .unwrap();
     assert_eq!(entries[0].cost, 5.0);
 }
+
+fn read_entries(lines: &str) -> Vec<PiLoadedEntry> {
+    let fixture = fs_fixture!({
+        "sessions/project-a/agent_session-a.jsonl": lines,
+    });
+    let file = fixture.path("sessions/project-a/agent_session-a.jsonl");
+    ccusage_test_support::install_pricing_snapshots();
+    let pricing = pricing_for_cost_tests();
+    read_session_file(
+        &file,
+        &jiff::tz::TimeZone::UTC,
+        CostMode::Calculate,
+        PriceTable::Calculate(&pricing),
+    )
+    .unwrap()
+}
+
+#[test]
+fn collapses_one_response_written_twice() {
+    let entries = read_entries(
+        r#"{"type":"message","id":"b8d7e92d","timestamp":"2026-09-20T10:41:56.147Z","message":{"timestamp":1758363716000,"role":"assistant","model":"test-model","usage":{"input":19746,"output":64000,"cacheRead":256}}}
+{"type":"message","id":"970e07a1","timestamp":"2026-09-20T10:41:56.166Z","message":{"timestamp":1758363716000,"role":"assistant","model":"test-model","usage":{"input":19746,"output":64000,"cacheRead":256}}}"#,
+    );
+    assert_eq!(entries.len(), 2, "both written copies parse as entries");
+    assert_eq!(
+        entry_id(&entries[0]),
+        entry_id(&entries[1]),
+        "one turn written twice with two record ids and timestamps must share one dedupe identity",
+    );
+}
+
+#[test]
+fn keeps_distinct_turns_that_report_identical_usage() {
+    let entries = read_entries(
+        r#"{"type":"message","id":"turn-one","timestamp":"2026-09-20T10:41:56.147Z","message":{"timestamp":1758363716000,"role":"assistant","model":"test-model","usage":{"input":19746,"output":64000,"cacheRead":256}}}
+{"type":"message","id":"turn-two","timestamp":"2026-09-20T10:42:56.147Z","message":{"timestamp":1758363776000,"role":"assistant","model":"test-model","usage":{"input":19746,"output":64000,"cacheRead":256}}}"#,
+    );
+    assert_eq!(entries.len(), 2);
+    assert_ne!(
+        entry_id(&entries[0]),
+        entry_id(&entries[1]),
+        "distinct turns with identical token counts are separate usage",
+    );
+}
+
+#[test]
+fn falls_back_to_record_timestamp_without_a_turn_timestamp() {
+    let entries = read_entries(
+        r#"{"type":"message","id":"b8d7e92d","timestamp":"2026-09-20T10:41:56.147Z","message":{"role":"assistant","model":"test-model","usage":{"input":19746,"output":64000,"cacheRead":256}}}
+{"type":"message","id":"970e07a1","timestamp":"2026-09-20T10:41:56.166Z","message":{"role":"assistant","model":"test-model","usage":{"input":19746,"output":64000,"cacheRead":256}}}"#,
+    );
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].message_id, None);
+    assert_ne!(
+        entry_id(&entries[0]),
+        entry_id(&entries[1]),
+        "without a turn timestamp the record timestamp keeps the copies distinct",
+    );
+}
