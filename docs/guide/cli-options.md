@@ -203,7 +203,7 @@ ccusage --directory . session --json
 
 The directory shorthand accepts one existing directory plus options. Command names keep their meaning: `ccusage daily` runs a daily report, while `ccusage ./daily` filters the default monthly report to a directory named `daily`. To combine a project filter with an explicit report, use `--directory`; do not combine the directory shorthand with a command or a second project argument.
 
-Both shortcuts use the same configuration as a commandless invocation, loaded from the current working directory or `--config`. Selecting another directory does not change where configuration is loaded. Records without a recorded working directory are excluded where the source uses that field for project filtering. Claude Code uses its encoded project directory names instead.
+Both shortcuts use the same configuration as a commandless invocation, loaded from the current working directory or `--config`. Selecting another directory does not change where configuration is loaded. Records without a recorded working directory are excluded where the source uses that field for project filtering. Claude Code matches its recorded working directories the same way and uses its encoded project directory names only for records that carry none.
 
 On unified session reports, `--directory` filters usage across agents. The upstream `--project` option filters the Claude contribution by project name.
 

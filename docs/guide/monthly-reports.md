@@ -43,7 +43,7 @@ All usage within a calendar month is aggregated:
 
 - Input/output tokens summed across all days
 - Costs summed across all entries, each priced under the selected [cost mode](/guide/cost-modes)
-- Models listed if used at any point in the month
+- Models listed if used at any point in the month. In unified all-source tables the Models column is hidden by default; pass `--with-models` or `--breakdown` to show it. The example output above uses `--with-models`
 
 ## Command Options
 

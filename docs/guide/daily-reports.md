@@ -10,8 +10,6 @@ Show all daily usage:
 
 ```bash
 ccusage daily
-# or simply:
-ccusage
 
 # Focus on one source:
 ccusage codex daily
@@ -33,7 +31,7 @@ Run `ccusage daily` to select the daily report. Bare `ccusage` defaults to the m
 
 - **Date**: Calendar date in YYYY-MM-DD format
 - **Agent**: Source CLI for unified reports
-- **Models**: Models used that day (shown as a bulleted list)
+- **Models**: Models used that day (shown as a bulleted list). In unified all-source tables this column is hidden by default; pass `--with-models` or `--breakdown` to show it
 - **Input**: Total input tokens sent to the model
 - **Output**: Total output tokens received from the model
 - **Cost (USD)**: Estimated cost for that day

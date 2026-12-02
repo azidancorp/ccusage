@@ -189,6 +189,7 @@ If ccusage shows no data, check:
    - Grok Build CLI: `${GROK_HOME:-~/.grok}`
    - ZCode: `${ZCODE_HOME:-~/.zcode}/cli/db/db.sqlite`
    - DeepSeek Harness: `${DSH_HOME:-~/.dsh}/sessions/`
+   - Devin CLI: `${XDG_DATA_HOME:-~/.local/share}/devin/cli*/sessions.db`
 
 ### Custom Data Directory
 
