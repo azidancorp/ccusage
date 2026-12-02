@@ -189,6 +189,21 @@ fn builtin_price_aliases_require_an_explicit_table_entry() {
 }
 
 #[test]
+fn pony_alpha_prices_as_glm_5_at_the_official_rates() {
+    crate::test_support::install_pricing_snapshots();
+    let pricing = PricingMap::load_embedded();
+    let pony = pricing.find("openrouter/pony-alpha");
+    let glm5 = pricing.find("zai/glm-5");
+    assert!(glm5.is_some());
+    assert_eq!(pony, glm5);
+    let pony = pony.unwrap();
+    assert_eq!(pony.input, 1.0e-6);
+    assert_eq!(pony.output, 3.2e-6);
+    assert_eq!(pony.cache_read, Some(0.2e-6));
+    assert_eq!(pricing.context_limit("openrouter/pony-alpha"), Some(200_000));
+}
+
+#[test]
 fn prices_the_holiday_codex_variant_as_gpt_5_2_codex() {
     crate::test_support::install_pricing_snapshots();
     let pricing = PricingMap::load_embedded();
