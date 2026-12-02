@@ -847,8 +847,15 @@ After every merge from `main`:
 5. Smoke-test warmed cached reports:
 
    ```sh
+   LOG_LEVEL=0 NO_COLOR=1 COLUMNS=200 TZ=UTC ./rust/target/release/ccusage --offline >/dev/null
+   LOG_LEVEL=0 NO_COLOR=1 COLUMNS=200 TZ=UTC ./rust/target/release/ccusage . --offline >/dev/null
    LOG_LEVEL=0 NO_COLOR=1 COLUMNS=200 TZ=UTC ./rust/target/release/ccusage opencode daily --offline --json >/dev/null
    LOG_LEVEL=0 NO_COLOR=1 COLUMNS=200 TZ=UTC ./rust/target/release/ccusage opencode session --offline --json >/dev/null
    LOG_LEVEL=0 NO_COLOR=1 COLUMNS=200 TZ=UTC ./rust/target/release/ccusage daily --offline --json >/dev/null
    LOG_LEVEL=0 NO_COLOR=1 COLUMNS=200 TZ=UTC ./rust/target/release/ccusage session --offline --json >/dev/null
    ```
+
+   The first two commands are the operator's normal entrypoints: bare
+   `ccusage` and the directory-filtered shorthand `ccusage .`. Keep both in
+   warmed-cache smoke tests rather than testing only explicit `daily` or
+   `session` subcommands.
