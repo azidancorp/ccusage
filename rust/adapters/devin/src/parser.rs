@@ -10,6 +10,17 @@ use serde::Deserialize;
 
 use crate::{LoadedEntry, TimestampMs, TokenUsageRaw, cli::CostMode, date_at, total_usage_tokens};
 
+#[derive(Clone)]
+pub(super) struct RowFacts {
+    pub(super) dedupe_key: String,
+    pub(super) timestamp: TimestampMs,
+    pub(super) usage: TokenUsageRaw,
+    pub(super) raw_model: String,
+    pub(super) session_id: String,
+    pub(super) working_directory: Option<String>,
+    pub(super) message_id: String,
+}
+
 pub(super) struct DevinUsageRow {
     pub(super) session_id: Option<String>,
     pub(super) chat_message: Option<String>,
@@ -19,7 +30,7 @@ pub(super) struct DevinUsageRow {
     pub(super) session_exists: bool,
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum RowRejection {
     Json,
     Identity,
@@ -63,6 +74,15 @@ pub(super) fn row_to_entry(
     mode: CostMode,
     pricing: PriceTable<'_>,
 ) -> std::result::Result<Option<(String, LoadedEntry)>, RowRejection> {
+    match row_to_facts(&row)? {
+        Some(facts) => Ok(Some(facts_to_entry(facts, tz, mode, pricing))),
+        None => Ok(None),
+    }
+}
+
+pub(super) fn row_to_facts(
+    row: &DevinUsageRow,
+) -> std::result::Result<Option<RowFacts>, RowRejection> {
     let chat_message = row.chat_message.as_deref().unwrap_or_default();
     if !chat_message.trim_start().starts_with('{') {
         return Ok(None);
@@ -116,8 +136,45 @@ pub(super) fn row_to_entry(
         .unwrap_or("unknown")
         .trim()
         .to_string();
+    let session_id = if row.session_exists {
+        non_blank(row.session_id.as_deref()).unwrap_or("unknown")
+    } else {
+        "unknown"
+    };
+    let working_directory = row
+        .session_exists
+        .then(|| non_blank(row.working_directory.as_deref()))
+        .flatten();
+    let dedupe_key = dedupe_key.to_string();
+    let message_id = message_id.map_or_else(|| dedupe_key.clone(), str::to_string);
+    Ok(Some(RowFacts {
+        dedupe_key,
+        timestamp,
+        usage,
+        raw_model,
+        session_id: session_id.to_string(),
+        working_directory: working_directory.map(str::to_string),
+        message_id,
+    }))
+}
+
+pub(super) fn facts_to_entry(
+    facts: RowFacts,
+    tz: &JiffTimeZone,
+    mode: CostMode,
+    pricing: PriceTable<'_>,
+) -> (String, LoadedEntry) {
+    let RowFacts {
+        dedupe_key,
+        timestamp,
+        usage,
+        raw_model,
+        session_id,
+        working_directory,
+        message_id,
+    } = facts;
     let lower_model = raw_model.to_ascii_lowercase();
-    let mut candidate_names = if lower_model == raw_model {
+    let mut candidate_names = if lower_model == raw_model.as_str() {
         vec![raw_model.clone()]
     } else {
         vec![raw_model.clone(), lower_model.clone()]
@@ -157,19 +214,12 @@ pub(super) fn row_to_entry(
     let missing_pricing_model = (mode != CostMode::Display && priced.missing_pricing)
         .then(|| ccusage_core::model_aliases::resolve_model_name(&raw_model).into_owned());
 
-    let session_id = if row.session_exists {
-        non_blank(row.session_id.as_deref()).unwrap_or("unknown")
-    } else {
-        "unknown"
-    };
-    let working_directory = row
-        .session_exists
-        .then(|| non_blank(row.working_directory.as_deref()))
-        .flatten();
-    let project_path = working_directory.unwrap_or("Devin CLI");
-    let message_id = message_id.unwrap_or(dedupe_key).to_string();
-    Ok(Some((
-        dedupe_key.to_string(),
+    let project_path = working_directory
+        .as_deref()
+        .unwrap_or("Devin CLI")
+        .to_string();
+    (
+        dedupe_key,
         LoadedEntry {
             cwd: working_directory.map(Arc::from),
             usage,
@@ -191,7 +241,7 @@ pub(super) fn row_to_entry(
             estimated_pricing,
             stored_cost: None,
         },
-    )))
+    )
 }
 
 fn parse_rfc3339_timestamp(value: &str) -> std::result::Result<TimestampMs, RowRejection> {

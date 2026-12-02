@@ -4,6 +4,7 @@ use ccusage_core::{
     debug_log, total_usage_tokens,
 };
 
+mod cache;
 mod loader;
 mod parser;
 mod paths;

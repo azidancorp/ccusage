@@ -21,6 +21,46 @@ When `XDG_DATA_HOME` is unset or relative, the data root is
 Devin writes this database live in WAL mode. The adapter opens it read-only
 with a busy timeout and does not modify the database, journal, or WAL.
 
+## Incremental row cache
+
+When ccusage's persistent usage cache is enabled, the adapter keeps a versioned
+row cache per database in the standard usage-cache root (for example
+`$XDG_CACHE_HOME/ccusage/usage-rust/devin-rows-v3-*.cache`). Each run scans rows
+in `row_id` order and reads the physical SQLite rowid, `session_id`, row
+`created_at`, payload storage type and bytes, plus the joined session id,
+model, and working directory. The payload bytes are hashed with two
+differently seeded XXH64 passes and that digest is part of the row
+fingerprint. A cached row is reused only when the whole fingerprint matches, so unchanged rows avoid JSON parsing and semantic
+analysis even though their bytes still have to be read for the digest.
+
+Reading payload bytes is deliberate correctness behavior, not an oversight:
+Devin's schema has an `AFTER UPDATE OF chat_message` trigger, so payloads are
+not structurally immutable, and a same-length metrics edit would otherwise be
+indistinguishable without a digest. SQLite exposes no portable digest function
+in this build, so the adapter performs the hash after SQLite returns the raw
+column bytes. XXH64 is a fast non-cryptographic checksum, so this is not a
+security boundary; two differently seeded 64-bit passes make accidental
+same-length payload collisions negligible for already-trusted local data.
+
+The cache stores canonical pre-pricing facts: dedupe key, timestamp, token
+buckets, raw model, session id, working directory, and message id. It does not
+store final costs or report rows; dedupe, project filtering, date conversion,
+pricing, and aggregation are rerun on every invocation. Cache writes happen
+only after a complete successful snapshot scan and a repeated database-state
+check, use atomic replacement, and include the database file identity. On Unix
+that identity includes the device and inode, so replacing `sessions.db` at the
+same path does not reuse the old database's rows. Platforms without a reliable
+file identity conservatively use the uncached scan. Schema changes invalidate
+all cached outcomes for that database, and missing required schema prevents
+cache use at all.
+
+Deleting rows, appending rows, changing session metadata, changing any payload
+byte, replacing the database file, or changing the schema is detected. Hash
+collisions remain theoretically possible but are outside the practical trust
+model for this local consistency check. There is also a short race between
+the final state check and the atomic cache write; mutations visible in the
+digest or metadata are rejected by the next scan.
+
 ## Accounting rules
 
 Devin records model calls as serialized chat messages in `message_nodes`, with
