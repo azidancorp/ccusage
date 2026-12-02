@@ -304,11 +304,9 @@ alias `e2c08729`.
   stealth preview of GLM-5 recorded the marketing id, which carries no version,
   so the fuzzy scan skipped it and the model's whole usage reported as
   unpriced; `zai/glm-5` is the catalog spelling carrying the vendor's list
-  rates ($1.00/$3.20/$0.20 per million). The dedicated regression test did not
-  survive upstream's pricing modularization — the only pin today is the
-  alias-count assertion in `pricing::tests::names`
-  (`builtin_price_aliases_require_an_explicit_table_entry` expects 5 aliases).
-  Re-add a pricing test when this area is next touched.
+  rates ($1.00/$3.20/$0.20 per million). Test
+  `pricing::tests::names::pony_alpha_prices_as_glm_5_at_the_official_rates`
+  (restored 2026-12-02) pins the alias resolution, rates, and context limit.
 - `gpt-5.2-codex-xmas` (the December 2025 holiday Codex variant) aliases to
   `gpt-5.2-codex` in `pricing/data.rs` `ALIASES`. Upstream's stricter name
   matching stopped fuzzy-matching it in the 2026-11-29 merge, pricing it at
@@ -463,10 +461,10 @@ Origins: this branch, 2026-09-20, found while calibrating StepFun credits.
 - Safety check before adopting: across all 7,869 assistant usage records in this
   machine's omp sessions, exactly one pair collapses under the new identity -
   the known duplicate - and no record lacks `message.timestamp`.
-- Tests: the original regression tests did not survive the adapter rewrites —
-  no `collapses_one_response_written_twice` or companions exist today. The
-  behavior is currently untested; re-add coverage when this parser is next
-  touched.
+- Tests: `parser::tests::collapses_one_response_written_twice`,
+  `keeps_distinct_turns_that_report_identical_usage`, and
+  `falls_back_to_record_timestamp_without_a_turn_timestamp` (restored
+  2026-12-02 against the current parse path).
 - This is a straight bug fix, not a personal policy. Drop the divergence if
   upstream adopts an equivalent identity.
 
@@ -696,9 +694,10 @@ trailers.
 - `DEVIN_ADAPTER_IMPLEMENTATION_PLAN.md` at the repo root is the retained
   design/verification artifact for this adapter (`2c9fb9ce`). It is historical,
   not a current contract: where it disagrees with this ledger (pricing scope,
-  out-of-scope lists), the ledger wins. `docs/guide/source-support-qa.md` still
-  claims Devin CLI is unsupported and Devin is missing from several docs source
-  lists — a known docs inconsistency to fix when those pages next change.
+  out-of-scope lists), the ledger wins. Docs were synchronized on 2026-12-02:
+  `docs/guide/devin/` is the source guide, the source-support Q&A no longer
+  claims Devin is unsupported, and the source lists in the docs index,
+  all-reports guide, and both READMEs include it.
 - Files most likely to conflict on upstream merges: `rust/Cargo.toml` and
   `rust/Cargo.lock`, `rust/crates/ccusage-cli/src/agents.rs`,
   `rust/crates/ccusage-cli-parser/src/parser/agents.rs`, `cli-commands.json`,
@@ -769,8 +768,8 @@ retired in favor of upstream #1677; registry-id mappings `918ff024`.
 
 - 2026-11-29: upstream now maps `m50` to `gemini-3.1-flash-lite` itself; the
   personal duplicate arm was dropped. `m149` remains personal and is the only
-  personal arm in `model_name_from_id`'s downstream normalize table; it has no
-  dedicated regression test — add one when the adapter is next touched.
+  personal arm in `model_name_from_id`'s downstream normalize table. Test
+  `maps_m149_id_and_placeholder_to_gemini_3_5_flash_high` (added 2026-12-02).
 
 Primary owner: `rust/adapters/antigravity` (upstream implementation).
 
