@@ -4,6 +4,7 @@ use ccusage_core::{
     model_aliases, parse_ts_timestamp, stored_cost_for_mode, total_usage_tokens,
 };
 
+mod file_cache;
 mod loader;
 mod parser;
 mod paths;

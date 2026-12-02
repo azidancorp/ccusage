@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use super::{PiEntryLink, PiReplayUsagePath, PiUsageRecord, PiUsageSignature};
+use super::{PiCanonicalUsage, PiEntryLink, PiReplayUsagePath, PiUsageSignature};
 use crate::cli::CostMode;
 
 pub(super) fn matching_replay_prefix<'a>(
@@ -16,7 +16,7 @@ pub(super) fn matching_replay_prefix<'a>(
 
 pub(super) fn replay_usage_path(
     links: Vec<PiEntryLink>,
-    usage: &[PiUsageRecord],
+    usage: &[PiCanonicalUsage],
 ) -> PiReplayUsagePath {
     // NOTE(2026-08-29, #1662): Version 1 Pi sessions predate entry links. Their physical order is the only available replay history.
     if links

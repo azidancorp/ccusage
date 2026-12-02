@@ -119,9 +119,32 @@ struct PiCost {
 
 #[derive(Debug, Clone)]
 pub(crate) struct PiSessionHeader {
-    cwd: Option<Arc<str>>,
+    pub(crate) cwd: Option<Arc<str>>,
     pub(crate) parent_session: ParentSession,
     pub(crate) timestamp: Option<crate::TimestampMs>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct PiCanonicalUsage {
+    pub(crate) timestamp: crate::TimestampMs,
+    pub(crate) timestamp_text: String,
+    pub(crate) raw_model: Option<String>,
+    pub(crate) input_tokens: u64,
+    pub(crate) output_tokens: u64,
+    pub(crate) cache_creation_input_tokens: u64,
+    pub(crate) cache_read_input_tokens: u64,
+    pub(crate) total_tokens: u64,
+    pub(crate) extra_total_tokens: u64,
+    pub(crate) display_cost: Option<f64>,
+    pub(crate) entry_id: Option<String>,
+    pub(crate) message_timestamp: u64,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct PiCanonicalSession {
+    pub(crate) header: Option<PiSessionHeader>,
+    pub(crate) usage: Vec<PiCanonicalUsage>,
+    pub(crate) replay_usage_path: PiReplayUsagePath,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,10 +161,10 @@ struct PiUsageSignature {
 
 struct PiUsageRecord {
     signature: PiUsageSignature,
-    entry_id: Option<String>,
 }
 
-enum PiReplayUsagePath {
+#[derive(Debug, Clone)]
+pub(crate) enum PiReplayUsagePath {
     Linear,
     Active(Vec<usize>),
     Invalid,
@@ -247,12 +270,50 @@ fn read_session_file_data_with_context(
     context: PiStoreContext<'_>,
     diagnostics: &Diagnostics,
 ) -> std::result::Result<PiSessionData, UnitError> {
-    let project = extract_project_for_store(path, context.root);
-    let session_id = extract_session_id(path);
+    let canonical = read_canonical_session_with_cache(path, context, diagnostics)?;
+    Ok(materialize_session_data(
+        path, canonical, tz, mode, pricing, context,
+    ))
+}
+
+fn read_canonical_session_with_cache(
+    path: &Path,
+    context: PiStoreContext<'_>,
+    diagnostics: &Diagnostics,
+) -> std::result::Result<PiCanonicalSession, UnitError> {
+    let Some(state) = crate::file_cache::current_state(path) else {
+        return parse_session_canonical_data(path, diagnostics);
+    };
+    let variant = crate::file_cache::variant_key(context.root, context.name, path);
+    if let Some(cached) = crate::file_cache::lookup(path, state, &variant) {
+        diagnostics.restore(&cached.diagnostics);
+        return Ok(cached.session);
+    }
+
+    let local = diagnostics.isolated();
+    let session = parse_session_canonical_data(path, &local)?;
+    if crate::file_cache::current_state(path) == Some(state) {
+        crate::file_cache::insert(
+            path,
+            state,
+            variant,
+            &crate::file_cache::CachedRead {
+                session: session.clone(),
+                diagnostics: local.snapshot(),
+            },
+        );
+    }
+    diagnostics.merge(&local);
+    Ok(session)
+}
+
+fn parse_session_canonical_data(
+    path: &Path,
+    diagnostics: &Diagnostics,
+) -> std::result::Result<PiCanonicalSession, UnitError> {
     let mut header = None;
     let mut links = Vec::new();
     let prefilter = LinePrefilter::all(&[br#""usage""#, br#""message""#]);
-    let mut entries = Vec::new();
     let mut usage_records = Vec::new();
 
     jsonl::read_file(path, diagnostics, |line, diagnostics| {
@@ -320,8 +381,73 @@ fn read_session_file_data_with_context(
             ));
             return;
         };
-        let raw_model = message.model.clone();
-        let display_cost = usage_value.cost.as_ref().and_then(|cost| cost.total);
+        usage_records.push(PiCanonicalUsage {
+            timestamp,
+            timestamp_text,
+            raw_model: message.model.clone(),
+            input_tokens: input,
+            output_tokens: output,
+            cache_creation_input_tokens: cache_create,
+            cache_read_input_tokens: cache_read,
+            total_tokens: total,
+            extra_total_tokens: additional.report_remainder,
+            display_cost: usage_value.cost.as_ref().and_then(|cost| cost.total),
+            entry_id: record.id.clone(),
+            message_timestamp: message.timestamp,
+        });
+    })?;
+    Ok(PiCanonicalSession {
+        header,
+        replay_usage_path: replay_usage_path(links, &usage_records),
+        usage: usage_records,
+    })
+}
+
+fn materialize_session_data(
+    path: &Path,
+    canonical: PiCanonicalSession,
+    tz: &JiffTimeZone,
+    mode: CostMode,
+    pricing: PriceTable<'_>,
+    context: PiStoreContext<'_>,
+) -> PiSessionData {
+    let project = extract_project_for_store(path, context.root);
+    let session_id = extract_session_id(path);
+    let PiCanonicalSession {
+        header,
+        usage: canonical_usage,
+        replay_usage_path,
+    } = canonical;
+    let mut entries = Vec::with_capacity(canonical_usage.len());
+    let mut usage_records = Vec::with_capacity(canonical_usage.len());
+
+    for record in canonical_usage {
+        let PiCanonicalUsage {
+            timestamp,
+            timestamp_text,
+            raw_model,
+            input_tokens,
+            output_tokens,
+            cache_creation_input_tokens,
+            cache_read_input_tokens,
+            total_tokens: _,
+            extra_total_tokens,
+            display_cost,
+            entry_id: _,
+            message_timestamp,
+        } = record;
+        let usage = TokenUsageRaw {
+            input_tokens,
+            output_tokens,
+            cache_creation_input_tokens,
+            cache_read_input_tokens,
+            speed: None,
+            cache_creation: None,
+        };
+        let additional = ccusage_core::AdditionalTokens {
+            reasoning: 0,
+            report_remainder: extra_total_tokens,
+        };
         let identity = raw_model
             .as_deref()
             .map(|model| AgentModel::new(context.name, model));
@@ -347,7 +473,6 @@ fn read_session_file_data_with_context(
         );
         let cost = priced.cost;
         let estimated_pricing = priced.estimated;
-        let extra_total_tokens = additional.report_remainder;
         usage_records.push(PiUsageRecord {
             signature: PiUsageSignature {
                 timestamp,
@@ -360,7 +485,6 @@ fn read_session_file_data_with_context(
                     .saturating_add(extra_total_tokens),
                 billed_cost_bits: replay_billed_cost_bits(mode, cost),
             },
-            entry_id: record.id.clone(),
         });
         let missing_pricing_model = priced
             .missing_pricing
@@ -387,7 +511,7 @@ fn read_session_file_data_with_context(
                 message_count: None,
                 model,
                 usage,
-                message_id: (message.timestamp != 0).then(|| message.timestamp.to_string()),
+                message_id: (message_timestamp != 0).then(|| message_timestamp.to_string()),
                 version: None,
                 recorded_cost: display_cost,
                 usage_limit_reset_time: None,
@@ -396,13 +520,13 @@ fn read_session_file_data_with_context(
                 stored_cost,
             },
         });
-    })?;
-    Ok(PiSessionData {
+    }
+    PiSessionData {
         header,
-        replay_usage_path: replay_usage_path(links, &usage_records),
         usage: usage_records,
+        replay_usage_path,
         entries,
-    })
+    }
 }
 
 fn parse_session_header(line: &[u8]) -> Option<PiSessionHeader> {

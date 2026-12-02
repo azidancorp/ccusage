@@ -76,6 +76,7 @@ fn load_entries_for_context(
         });
     let mut entries = dedupe_first_wins(records, parser::entry_id);
     entries.sort_by_cached_key(|entry| (entry.timestamp, parser::entry_id(entry)));
+    crate::file_cache::flush();
     Ok(entries.into_iter().map(|entry| entry.entry).collect())
 }
 
