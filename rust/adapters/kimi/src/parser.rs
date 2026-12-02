@@ -120,12 +120,42 @@ pub(super) struct KimiUsageEntry {
     report_remainder: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct KimiWireUsage {
+    pub(super) timestamp: TimestampMs,
+    pub(super) model: KimiWireModel,
+    pub(super) child_stream: Option<String>,
+    pub(super) message_id: Option<String>,
+    pub(super) input_tokens: u64,
+    pub(super) output_tokens: u64,
+    pub(super) cache_creation_tokens: u64,
+    pub(super) cache_read_tokens: u64,
+    pub(super) report_remainder: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum KimiWireModel {
+    Configured,
+    Known {
+        model: String,
+        logged_model: Option<String>,
+    },
+}
+
 use super::paths::{MAIN_STREAM_ID, WireFile, combine_stream_id};
 
 pub(super) fn read_wire_file(
     file: &WireFile,
     diagnostics: &Diagnostics,
 ) -> std::result::Result<Vec<KimiUsageEntry>, UnitError> {
+    let usage = read_wire_file_usage(file, diagnostics)?;
+    Ok(resolve_wire_usage(file, &usage))
+}
+
+pub(super) fn read_wire_file_usage(
+    file: &WireFile,
+    diagnostics: &Diagnostics,
+) -> std::result::Result<Vec<KimiWireUsage>, UnitError> {
     let path = file.as_ref();
     let prefilter = LinePrefilter::any(&[br#""token_usage""#, br#""usage.record""#]);
     let mut entries = Vec::new();
@@ -135,10 +165,51 @@ pub(super) fn read_wire_file(
         diagnostics,
         is_usage_envelope,
         |number, line, diagnostics| {
-            entries.extend(wire_line_to_entry(&line, file, number, diagnostics));
+            entries.extend(wire_line_to_usage(&line, file, number, diagnostics));
         },
     )?;
     Ok(entries)
+}
+
+pub(super) fn resolve_wire_usage(file: &WireFile, usage: &[KimiWireUsage]) -> Vec<KimiUsageEntry> {
+    usage
+        .iter()
+        .map(|usage| resolve_one_wire_usage(file, usage))
+        .collect()
+}
+
+fn resolve_one_wire_usage(file: &WireFile, usage: &KimiWireUsage) -> KimiUsageEntry {
+    let (model, logged_model) = match &usage.model {
+        KimiWireModel::Configured => (
+            file.config
+                .model
+                .get_or_init(|| read_model_from_config(file.config.root.as_deref()))
+                .clone(),
+            None,
+        ),
+        KimiWireModel::Known {
+            model,
+            logged_model,
+        } => (model.clone(), logged_model.clone()),
+    };
+    let stream_id = usage.child_stream.as_ref().map_or_else(
+        || file.stream_id.clone(),
+        |stream| combine_stream_id(&file.stream_id, stream),
+    );
+    KimiUsageEntry {
+        timestamp: usage.timestamp,
+        session_id: file.session_id.clone(),
+        model,
+        logged_model,
+        stream_id,
+        cwd: file.cwd.clone(),
+        message_id: usage.message_id.clone(),
+        input_tokens: usage.input_tokens,
+        output_tokens: usage.output_tokens,
+        cache_creation_tokens: usage.cache_creation_tokens,
+        cache_read_tokens: usage.cache_read_tokens,
+        report_remainder: usage.report_remainder,
+    }
 }
 
 fn is_usage_envelope(value: &serde_json::Value) -> bool {
@@ -204,12 +275,12 @@ fn non_empty_string(value: &str) -> Option<&str> {
     (!trimmed.is_empty()).then_some(trimmed)
 }
 
-fn wire_line_to_entry(
+fn wire_line_to_usage(
     line: &KimiWireLine,
     file: &WireFile,
     number: u32,
     diagnostics: &Diagnostics,
-) -> Option<KimiUsageEntry> {
+) -> Option<KimiWireUsage> {
     match line.r#type.as_deref() {
         Some("usage.record") => entry_from_usage_record(line, file, number, diagnostics),
         Some("metadata") => None,
@@ -222,7 +293,7 @@ fn entry_from_usage_record(
     file: &WireFile,
     number: u32,
     diagnostics: &Diagnostics,
-) -> Option<KimiUsageEntry> {
+) -> Option<KimiWireUsage> {
     let file_path = file.as_ref();
     // NOTE(2026-07-09, #1362): Kimi Code writes cumulative `usageScope: session` records alongside individual turns. Counting both would duplicate the turn usage.
     if line.usage_scope.as_deref() != Some("turn") {
@@ -262,14 +333,13 @@ fn entry_from_usage_record(
         .as_deref()
         .filter(|logged| *logged != model || model == DEFAULT_MODEL)
         .map(str::to_owned);
-    Some(KimiUsageEntry {
+    Some(KimiWireUsage {
         timestamp,
-
-        session_id: file.session_id.clone(),
-        model,
-        stream_id: file.stream_id.clone(),
-        cwd: file.cwd.clone(),
-        logged_model,
+        model: KimiWireModel::Known {
+            model,
+            logged_model,
+        },
+        child_stream: None,
         message_id: None,
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
@@ -284,7 +354,7 @@ fn entry_from_status_update(
     file: &WireFile,
     number: u32,
     diagnostics: &Diagnostics,
-) -> Option<KimiUsageEntry> {
+) -> Option<KimiWireUsage> {
     let file_path = file.as_ref();
     let message = line.message.as_ref()?;
     let (message, stream) = status_update_message(message)?;
@@ -319,18 +389,11 @@ fn entry_from_status_update(
         number,
         diagnostics,
     )?;
-    Some(KimiUsageEntry {
+    let child_stream = (stream != MAIN_STREAM_ID).then_some(stream);
+    Some(KimiWireUsage {
         timestamp,
-
-        session_id: file.session_id.clone(),
-        stream_id: combine_stream_id(&file.stream_id, &stream),
-        cwd: file.cwd.clone(),
-        model: file
-            .config
-            .model
-            .get_or_init(|| read_model_from_config(file.config.root.as_deref()))
-            .clone(),
-        logged_model: None,
+        model: KimiWireModel::Configured,
+        child_stream,
         message_id: payload.message_id.clone(),
         input_tokens: usage.input_tokens,
         output_tokens: usage.output_tokens,
@@ -721,13 +784,9 @@ mod tests {
         }))
         .unwrap();
 
-        let entry = wire_line_to_entry(
-            &line,
-            &WireFile::from_paths(vec![file]).remove(0),
-            1,
-            &Diagnostics::new("kimi"),
-        )
-        .unwrap();
+        let file = WireFile::from_paths(vec![file]).remove(0);
+        let usage = wire_line_to_usage(&line, &file, 1, &Diagnostics::new("kimi")).unwrap();
+        let entry = resolve_one_wire_usage(&file, &usage);
 
         let entry =
             kimi_entry_to_loaded(entry, &JiffTimeZone::UTC, PriceTable::Calculate(&pricing));
@@ -746,7 +805,8 @@ mod tests {
                 "usage":{"inputOther":100}}"#,
         )
         .unwrap();
-        let entry = entry_from_usage_record(&line, &file, 1, &Diagnostics::new("kimi")).unwrap();
+        let usage = entry_from_usage_record(&line, &file, 1, &Diagnostics::new("kimi")).unwrap();
+        let entry = resolve_one_wire_usage(&file, &usage);
         let mut pricing = ccusage_core::PricingMap::default();
         pricing.load_json(
             r#"{
@@ -876,10 +936,7 @@ mod pricing_identity_tests {
             speed: None,
             cache_creation: None,
         };
-        for (model, expected) in [
-            ("k3.1-pro", 0.000742),
-            ("k3.1-pro-highspeed", 0.001482),
-        ] {
+        for (model, expected) in [("k3.1-pro", 0.000742), ("k3.1-pro-highspeed", 0.001482)] {
             let entry = KimiUsageEntry {
                 timestamp: ccusage_core::parse_ts_timestamp("2026-11-17T10:00:00Z").unwrap(),
                 session_id: "s".into(),

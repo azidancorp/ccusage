@@ -4,6 +4,7 @@ use ccusage_core::{
     model_aliases,
 };
 
+mod file_cache;
 mod loader;
 mod parser;
 mod paths;

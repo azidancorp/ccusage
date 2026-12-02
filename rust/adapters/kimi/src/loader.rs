@@ -1,12 +1,18 @@
 use ccusage_adapter_common::{
-    dedupe::dedupe_preferred, source::LoadContext, units::read_typed_units_flat,
+    dedupe::dedupe_preferred,
+    source::LoadContext,
+    units::{UnitError, read_typed_units_flat},
 };
 
-use crate::{LoadedEntry, Result};
+use crate::{LoadedEntry, Result, file_cache};
+use ccusage_core::Diagnostics;
 
 use super::{
-    parser::{KimiUsageEntry, kimi_entry_to_loaded, read_wire_file},
-    paths::discover_wire_files,
+    parser::{
+        KimiUsageEntry, kimi_entry_to_loaded, read_wire_file, read_wire_file_usage,
+        resolve_wire_usage,
+    },
+    paths::{WireFile, discover_wire_files},
 };
 
 pub(crate) fn load_entries(cx: &LoadContext<'_>) -> Result<Vec<LoadedEntry>> {
@@ -15,7 +21,7 @@ pub(crate) fn load_entries(cx: &LoadContext<'_>) -> Result<Vec<LoadedEntry>> {
     files.retain(|file| !stale(file.as_ref()));
     let pricing = cx.pricing.table(cx.shared.mode);
     let loaded = read_typed_units_flat(&files, cx.shared.single_thread, cx.diagnostics, |file| {
-        read_wire_file(file, cx.diagnostics)
+        read_wire_file_cached(file, cx.diagnostics)
     });
     let mut entries = dedupe_preferred(loaded, KimiUsageEntry::dedupe_key, |entry, other| {
         entry.billable_output_tokens() > other.billable_output_tokens()
@@ -24,7 +30,40 @@ pub(crate) fn load_entries(cx: &LoadContext<'_>) -> Result<Vec<LoadedEntry>> {
     .map(|entry| kimi_entry_to_loaded(entry, cx.window.timezone(), pricing))
     .collect::<Vec<_>>();
     LoadedEntry::sort_by_timestamp(&mut entries);
+    file_cache::flush();
     Ok(entries)
+}
+
+fn read_wire_file_cached(
+    file: &WireFile,
+    diagnostics: &Diagnostics,
+) -> std::result::Result<Vec<KimiUsageEntry>, UnitError> {
+    let path = file.as_ref();
+    let Some(state) = file_cache::current_state(path) else {
+        return read_wire_file(file, diagnostics);
+    };
+    if let Some(cached) = file_cache::lookup(path, state) {
+        diagnostics.restore(&cached.diagnostics);
+        return Ok(resolve_wire_usage(file, &cached.usage));
+    }
+
+    let local = diagnostics.isolated();
+    let usage = match read_wire_file_usage(file, &local) {
+        Ok(usage) => usage,
+        Err(error) => {
+            diagnostics.merge(&local);
+            return Err(error);
+        }
+    };
+    let read = file_cache::CachedRead {
+        usage,
+        diagnostics: local.snapshot(),
+    };
+    if file_cache::current_state(path) == Some(state) {
+        file_cache::insert(path, state, &read);
+    }
+    diagnostics.merge(&local);
+    Ok(resolve_wire_usage(file, &read.usage))
 }
 
 #[cfg(test)]
