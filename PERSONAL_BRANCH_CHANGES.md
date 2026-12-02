@@ -213,7 +213,7 @@ fallback), `paths.rs` (no configured tier).
 
 Origins: `bdd51021` and `0b90dd79`.
 
-Status 2026-12-01 (after the incremental-cache restoration):
+Status 2026-12-02 (after the second-phase source-cache restoration):
 
 - Usage caches are opt-in: `ccusage_core::usage_cache::enable()` is called by
   the `ccusage` binary, so library tests never touch the user's cache. CLI
@@ -243,15 +243,42 @@ Status 2026-12-01 (after the incremental-cache restoration):
   conservative. Cached OpenCode outcomes are still priced entries, so pricing
   or implementation semantics changes must bump the discriminator rather than
   reuse stale costs.
-- All three implementations restore cached diagnostics. File identity remains
-  the documented size+mtime trust model unless a stricter source-specific
-  fingerprint says otherwise.
-- Unified/all-agent row caching is still absent. Warm unified reports are
-  improved by the source-level caches but can remain multi-second because
-  uncached sources such as Kimi, Pi, and Devin still scan and parse their
-  logs on every invocation. Do not re-add a unified cost-row cache before
-  those sources have raw/event-level caching or the row cache proves the
+- Kimi: `rust/adapters/kimi/src/file_cache.rs` caches canonical wire-level
+  usage facts in `kimi-file-usage-v1.json`. The cache deliberately stores an
+  unresolved configured-model marker rather than resolved attribution, so
+  current `KIMI_MODEL_NAME`, `config.toml`, `config.json`, workspace metadata,
+  cwd/session composition, dedupe, pricing, filtering, and timezone behavior
+  are all recomputed on every hit. Changed or appended wire files are
+  reparsed completely.
+- Pi: `rust/adapters/pi/src/file_cache.rs` caches canonical pre-pricing
+  session headers, usage facts, exact timestamp text, entry-link-derived
+  replay paths, source-cost bits, and diagnostics in `pi-file-events-v1.json`.
+  Variants include the exact store root, store name, and discovery-path
+  spelling. Cross-file replay planning, dedupe, mode/source-cost selection,
+  pricing, timezone materialization, filtering, sorting, and aggregation still
+  run on every report. Changed sessions are reparsed completely.
+- Devin: `rust/adapters/devin/src/cache.rs` keeps a compact per-database
+  binary row cache in `devin-rows-v3-*.cache`. Every scan still reads row
+  payload bytes and fingerprints them with two differently seeded XXH64 passes
+  because `chat_message` can be updated in place; unchanged rows avoid JSON
+  parsing and semantic analysis, not payload I/O. Cached outcomes are
+  pre-pricing row facts. Database identity, exact DDL, row metadata, snapshot
+  completion, and main/WAL/SHM/journal file state guard reuse; unsupported
+  rowid shapes and non-Unix platforms fall back to the direct scan.
+- These implementations restore or regenerate cached diagnostics exactly.
+  File identity remains the documented size+mtime trust model unless a
+  stricter source-specific fingerprint says otherwise.
+- Unified/all-agent row caching is still absent. After the Kimi, Pi, and
+  Devin source caches, controlled real-log warm unified `daily --json
+  --offline` measurements on 2026-12-02 were about 0.5 seconds; do not treat
+  that as a regression-proof guarantee because active logs and cache size
+  change. Do not re-add a unified cost-row cache unless it proves the
   effective pricing resolution for every model present.
+- Remaining performance gaps: no byte-offset append-aware parsing for Claude,
+  Codex, Kimi, or Pi; no incremental OpenCode v1 or legacy JSON path; Devin
+  still pays payload I/O and checksum cost on every scan; the first cold cache
+  build can be expensive because it serializes canonical facts for the whole
+  corpus.
 
 The bullets below describe the pre-merge design and are kept for reference.
 
@@ -660,6 +687,11 @@ trailers.
   Dedupe globally by `metadata.request_id`, then `message_id`, with the first
   row in `row_id` order winning. Rows with no session row are kept as session
   `unknown`, project `Devin CLI`, and no `cwd`.
+- The 2026-12-02 row cache stores only pre-pricing `RowFacts` and row rejection
+  outcomes. Payload bytes are read and checksummed on every scan because the
+  schema permits in-place `chat_message` updates; do not weaken that fingerprint
+  to length or session metadata alone. Pricing, date conversion, dedupe,
+  filtering, sorting, and aggregation remain report-time work.
 - Map token buckets directly: `input_tokens` is already uncached input, while
   `cache_read_tokens` and `cache_creation_tokens` have their own buckets.
   Missing/null counts are zero, all-zero aborted rows are skipped, and
