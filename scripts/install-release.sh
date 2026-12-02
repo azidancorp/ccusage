@@ -37,7 +37,7 @@ if [[ -n "${CCUSAGE_PRICING_JSON_PATH:-}" ]]; then
 else
     # Rev of the litellm input the Nix build pins; keeps the snapshot in lockstep
     # with flake.lock instead of downloading whatever is currently on master.
-    rev="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["nodes"]["litellm"]["locked"]["rev"])' "$repo_root/flake.lock")"
+    rev="$(python3 -c 'import json, re, sys; locked = json.load(open(sys.argv[1]))["nodes"]["litellm"]["locked"]; match = re.search(r"/litellm/([0-9a-f]{40})/", locked.get("url", "")); print(locked.get("rev") or (match.group(1) if match else sys.exit("flake litellm input does not pin a revision")))' "$repo_root/flake.lock")"
     cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/ccusage-dev"
     snapshot="$cache_dir/model_prices_and_context_window-$rev.json"
     if [[ ! -f "$snapshot" ]]; then
