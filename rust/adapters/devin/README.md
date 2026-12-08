@@ -93,9 +93,13 @@ working-directory filter use `sessions.working_directory`.
 The local database has no trustworthy per-event cost or credit record. Cost in
 `calculate` and `auto` modes is therefore an estimate from ccusage's pricing
 map. Devin's internal `swe-*` list rates live in the operator's
-`pricingOverrides` configuration. Public Gemini generation IDs with an effort
-suffix resolve to the base Gemini model's catalog price: for example,
-`gemini-4-neon-high` uses the `gemini-4-neon` rates.
+`pricingOverrides` configuration. Devin appends the reasoning effort to public
+generation IDs; Gemini, Claude, and GPT IDs with an effort suffix resolve to the
+base model's catalog price: for example, `gemini-4-neon-high` uses the
+`gemini-4-neon` rates and `claude-fable-5-2-high` uses `claude-fable-5-2`. Devin's
+context compactor is logged as `compactor` and labelled "Compactor (Luna)"; it
+is priced at the `gpt-6-luna` catalog rates, which match Devin's listed Luna
+price.
 
 ATIF transcript exports, blocks/statusline quota windows, credit/ACU totals,
 the experimental file session store, hidden-session semantics, Windows paths,

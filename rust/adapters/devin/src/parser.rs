@@ -179,8 +179,15 @@ pub(super) fn facts_to_entry(
     } else {
         vec![raw_model.clone(), lower_model.clone()]
     };
-    if let Some(model) = gemini_effort_base_model(&lower_model) {
-        candidate_names.push(format!("gemini/{model}"));
+    // Devin's context compactor runs on GPT-6 Luna: rows label it
+    // "Compactor (Luna)" and Devin lists Luna at the catalog rates.
+    if lower_model == "compactor" {
+        candidate_names.push("gpt-6-luna".to_string());
+    }
+    if let Some(model) = effort_base_model(&lower_model) {
+        if model.starts_with("gemini-") {
+            candidate_names.push(format!("gemini/{model}"));
+        }
         candidate_names.push(model.to_string());
     }
     let candidates: Vec<_> = candidate_names
@@ -255,11 +262,15 @@ fn non_blank(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
-fn gemini_effort_base_model(model: &str) -> Option<&str> {
+/// Devin appends the reasoning effort to public model ids
+/// (`claude-fable-5-2-high`, `gpt-6-2-astra-high`, `gemini-4-neon-xhigh`).
+/// Effort is price-neutral, so these borrow the base model's catalog row.
+/// Devin's own `swe-*` models are priced through operator `pricingOverrides`.
+fn effort_base_model(model: &str) -> Option<&str> {
     ["-low", "-medium", "-high", "-xhigh"]
         .iter()
         .find_map(|suffix| model.strip_suffix(suffix))
-        .filter(|base| base.starts_with("gemini-"))
+        .filter(|base| ["gemini-", "claude-", "gpt-"].iter().any(|p| base.starts_with(p)))
 }
 
 #[cfg(test)]
@@ -334,6 +345,89 @@ mod tests {
             entry.cost
         );
         assert_eq!(entry.missing_pricing_model, None);
+    }
+
+    #[test]
+    fn prices_effort_suffixed_claude_and_gpt_at_base_model_rates() {
+        ccusage_test_support::install_pricing_snapshots();
+        let mut pricing = ccusage_core::PricingMap::default();
+        pricing.load_json(
+            r#"{
+                "claude-fable-5-2": {
+                    "input_cost_per_token": 0.000005,
+                    "output_cost_per_token": 0.000025
+                },
+                "gpt-6-2-astra": {
+                    "input_cost_per_token": 0.000002,
+                    "output_cost_per_token": 0.00001
+                }
+            }"#,
+        );
+        for (model, expected) in [
+            ("claude-fable-5-2-high", 0.00075),
+            ("gpt-6-2-astra-high", 0.0003),
+        ] {
+            let (_, entry) = convert_calculated(
+                row(&format!(
+                    r#"{{
+                        "role":"assistant",
+                        "message_id":"assistant-1",
+                        "metadata":{{
+                            "created_at":"2026-08-16T19:37:22Z",
+                            "generation_model":"{model}",
+                            "metrics":{{"input_tokens":100,"output_tokens":10}}
+                        }}
+                    }}"#
+                )),
+                &pricing,
+            )
+            .unwrap()
+            .expect("row has usage");
+
+            assert!(
+                (entry.cost - expected).abs() < 1e-12,
+                "{model} cost was {}",
+                entry.cost
+            );
+            assert_eq!(entry.missing_pricing_model, None, "{model}");
+        }
+    }
+
+    #[test]
+    fn prices_compactor_at_gpt_6_luna_rates() {
+        ccusage_test_support::install_pricing_snapshots();
+        let mut pricing = ccusage_core::PricingMap::default();
+        pricing.load_json(
+            r#"{
+                "gpt-6-luna": {
+                    "input_cost_per_token": 0.0000001,
+                    "output_cost_per_token": 0.0000005,
+                    "cache_read_input_token_cost": 0.00000001
+                }
+            }"#,
+        );
+        let (_, entry) = convert_calculated(
+            row(r#"{
+                "role":"assistant",
+                "message_id":"assistant-1",
+                "metadata":{
+                    "created_at":"2026-11-30T15:06:50Z",
+                    "generation_model":"compactor",
+                    "metrics":{"input_tokens":1000,"output_tokens":100}
+                }
+            }"#),
+            &pricing,
+        )
+        .unwrap()
+        .expect("row has usage");
+
+        assert!(
+            (entry.cost - 0.00015).abs() < 1e-12,
+            "compactor cost was {}",
+            entry.cost
+        );
+        assert_eq!(entry.missing_pricing_model, None);
+        assert_eq!(entry.model.as_deref(), Some("compactor"));
     }
 
     #[test]

@@ -708,16 +708,25 @@ trailers.
   the swe-1.6/1.7, swe-2, swe-2-flash, and swe-2-1 families in standard and
   lightning variants across the effort tiers; enumerate them there, never in
   core.
-- Third-party public model IDs with a Gemini effort suffix resolve to the base
-  catalog model (2026-11-30): `gemini_effort_base_model` in the Devin parser
-  strips `-low`/`-medium`/`-high`/`-xhigh` from `gemini-*` generation IDs and
-  adds `gemini/<base>` and bare `<base>` as fuzzy pricing candidates, so
+- Third-party public model IDs with an effort suffix resolve to the base
+  catalog model: `effort_base_model` in the Devin parser strips
+  `-low`/`-medium`/`-high`/`-xhigh` from `gemini-*` (2026-11-30) and
+  `claude-*`/`gpt-*` (2026-12-08) generation IDs and adds bare `<base>` (plus
+  `gemini/<base>` for Gemini) as fuzzy pricing candidates, so
   `gemini-4-neon-high` prices at `gemini-4-neon` rates ($3/$15/$0.15 per
-  million — Neon's undiscounted list price). This supersedes the original
-  warn-until-exact-overrides policy for effort-suffixed Gemini IDs only;
-  other unknown third-party IDs still warn as unpriced, and the displayed
-  model stays the raw logged id. Test:
-  `prices_neon_high_at_gemini_neon_list_rates`.
+  million — Neon's undiscounted list price), `claude-fable-5-2-high` at
+  `claude-fable-5-2`, and `gpt-6-2-astra-high` at `gpt-6-2-astra`. Effort is
+  price-neutral. Other unknown third-party IDs still warn as unpriced, and the
+  displayed model stays the raw logged id. Tests:
+  `prices_neon_high_at_gemini_neon_list_rates`,
+  `prices_effort_suffixed_claude_and_gpt_at_base_model_rates`.
+- Devin's context compactor (`generation_model: "compactor"`) is priced as
+  `gpt-6-luna` (2026-12-08). Evidence: rows carry the response label
+  "Compactor (Luna)", and `devin models list` lists GPT-6 Luna as "Low cost"
+  at $0.10/$0.50/$0.01 per million (input/output/cached), identical to the
+  LiteLLM `gpt-6-luna` row; it is not free. No public doc states compaction
+  billing. If Devin changes the compactor's label, revisit the mapping. Test:
+  `prices_compactor_at_gpt_6_luna_rates`.
 - Discovery covers every `cli*` directory under the Devin data root, not just
   the two known channel names. Cross-database dedupe order is database
   discovery order plus per-database `row_id` — there is no global row ordering
