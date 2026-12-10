@@ -1,9 +1,11 @@
 mod loader;
+mod models;
 mod projects;
 mod report;
 mod sources;
 mod types;
 
+pub use models::run as run_models;
 pub use projects::run as run_projects;
 
 use ccusage_cli::{AgentCommand, StandardAgent};

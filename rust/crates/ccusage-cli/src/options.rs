@@ -90,7 +90,7 @@ pub fn is_directory_shortcut(value: &str) -> bool {
     !value.starts_with('-')
         && !matches!(
             value,
-            "daily" | "weekly" | "monthly" | "session" | "projects" | "telemetry"
+            "daily" | "weekly" | "monthly" | "session" | "projects" | "models" | "telemetry"
         )
         && crate::AgentId::from_name(value).is_none()
         && crate::AgentId::Claude.spec().extra_command(value).is_none()

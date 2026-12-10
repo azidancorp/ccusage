@@ -37,7 +37,7 @@ bunx -p https://pkg.pr.new/ccusage@<pr-number-or-commit-sha> ccusage --offline
 
 This will show your monthly usage report for all detected supported coding CLIs by default.
 
-Use `ccusage projects` to see all recorded history grouped by project instead of by time. See [Project Usage](/guide/project-reports) for date filters, sorting, and JSON output.
+Use `ccusage projects` to see all recorded history grouped by project instead of by time, or `ccusage models` to group it by exact model label. See [Project Usage](/guide/project-reports) and [Model Usage](/guide/model-reports) for date filters, sorting, and JSON output.
 
 To show only the current project, run `ccusage .` or `ccusage --directory .`. These filter the default monthly report to the current directory and its subdirectories. See [Project Directory](/guide/cli-options#project-directory) for other directories and explicit report selection.
 

@@ -141,7 +141,7 @@ impl ccusage_cli::CliConfig for ConfigContext {
                 (self.command.agent.is_none()
                     && matches!(
                         self.command.report.as_str(),
-                        "daily" | "weekly" | "monthly" | "session" | "projects"
+                        "daily" | "weekly" | "monthly" | "session" | "projects" | "models"
                     ))
                 .then_some(self.pi_stores_error.as_deref())
                 .flatten()

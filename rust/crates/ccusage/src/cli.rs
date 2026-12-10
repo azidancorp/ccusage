@@ -32,6 +32,9 @@ pub(crate) fn parse() -> Result<Option<Command>, ExitCode> {
     if let Command::All(unified) = &mut command {
         sources::resolve(unified, &args, &config).map_err(usage_error)?;
     }
+    if let Command::Models(models) = &mut command {
+        sources::resolve_models(models, &args, &config).map_err(usage_error)?;
+    }
     if let Command::Agent(ccusage_cli::StandardAgent::OpenCode, AgentCommand::Report(focused)) =
         &mut command
     {

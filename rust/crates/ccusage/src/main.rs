@@ -37,6 +37,7 @@ fn main() -> Result<ExitCode> {
     let result = match command {
         Command::All(args) => adapter::all::run(args),
         Command::Projects(args) => adapter::all::run_projects(args),
+        Command::Models(args) => adapter::all::run_models(args),
         Command::Claude { report, project } => {
             adapter::claude::run_report(report, project.as_deref())
         }

@@ -111,6 +111,7 @@ fn snapshots_root_and_contextual_help_text() {
         "projects_help",
         help_text_for_args(&["projects".to_string()])
     );
+    insta::assert_snapshot!("models_help", help_text_for_args(&["models".to_string()]));
     insta::assert_snapshot!("root_help", help_text());
     insta::assert_snapshot!(
         "claude_agent_help",

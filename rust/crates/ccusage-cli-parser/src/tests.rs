@@ -12,6 +12,7 @@ mod config_files;
 mod dates;
 mod directories;
 mod help;
+mod models;
 mod pi_stores;
 mod precedence;
 mod sections;

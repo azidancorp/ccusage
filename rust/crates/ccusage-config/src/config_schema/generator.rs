@@ -98,6 +98,7 @@ pub fn generate_config_schema_json() -> serde_json::Result<String> {
         })
         .collect::<Map<_, _>>();
     root_commands.insert("projects".into(), shared_defaults.clone());
+    root_commands.insert("models".into(), shared_defaults.clone());
     for command in AgentId::Claude.spec().extra_commands {
         root_commands.insert(command.name.to_string(), extra_section(command.kind)?);
     }

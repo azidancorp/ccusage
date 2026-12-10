@@ -9,6 +9,7 @@ USAGE:
 
 COMMANDS:
   projects                   Show all recorded usage grouped by project across agents
+  models                     Show all recorded usage grouped by model across agents
   daily                      Show all detected coding (agent) CLI usage grouped by date
   monthly                    Show all detected coding (agent) CLI usage grouped by month
   weekly                     Show all detected coding (agent) CLI usage grouped by week
@@ -40,6 +41,7 @@ COMMANDS:
 
 For more info, run any command with the `--help` flag:
   ccusage projects --help
+  ccusage models --help
   ccusage daily --help
   ccusage monthly --help
   ccusage weekly --help

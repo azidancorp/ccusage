@@ -147,9 +147,12 @@ fn parse_invocation(
 
     let command = parser.next();
     if root_options.directory.is_some()
-        && command
-            .as_deref()
-            .is_some_and(|c| !matches!(c, "daily" | "weekly" | "monthly" | "session" | "projects"))
+        && command.as_deref().is_some_and(|c| {
+            !matches!(
+                c,
+                "daily" | "weekly" | "monthly" | "session" | "projects" | "models"
+            )
+        })
         && !positional_directory
     {
         return Err("Unknown option '--directory'".into());
@@ -194,15 +197,30 @@ pub fn parse_report_args_with_config<I>(
 where
     I: IntoIterator<Item = OsString>,
 {
-    let (Command::All(args) | Command::Agent(_, AgentCommand::Report(args))) =
-        parse_with_timezone(argument_parser(args)?, config, known_timezone)?
-    else {
-        return Err("Expected a report that loads agent sources".to_string());
-    };
-    Ok(AgentCommandArgs {
-        start_of_week,
-        ..args
-    })
+    match parse_with_timezone(argument_parser(args)?, config, known_timezone)? {
+        Command::All(args) | Command::Agent(_, AgentCommand::Report(args)) => {
+            Ok(AgentCommandArgs {
+                start_of_week,
+                ..args
+            })
+        }
+        Command::Models(args) => Ok(AgentCommandArgs {
+            shared: args.shared,
+            kind: AgentReportKind::Daily,
+            session_id: None,
+            sections: None,
+            by_agent: false,
+            options: Default::default(),
+            include_claude_agent: false,
+            start_of_week,
+            sources: Default::default(),
+        }),
+        Command::Projects(_)
+        | Command::Claude { .. }
+        | Command::Statusline(_)
+        | Command::Agent(_, AgentCommand::Statusline(_))
+        | Command::Telemetry(_) => Err("Expected a report that loads agent sources".to_string()),
+    }
 }
 
 fn control_arg(args: &[String]) -> Option<ControlArg> {
@@ -236,6 +254,7 @@ fn parse_command(
     let shared = root_options.shared(config, false);
     match command {
         "projects" => parse_projects_command(parser, shared, root_options),
+        "models" => parse_models_command(parser, shared, root_options),
         "daily" => parse_all_command(parser, shared, AgentReportKind::Daily, config, root_options),
         "monthly" => parse_all_command(
             parser,
@@ -514,6 +533,41 @@ fn resolve_project_directory(raw: &str) -> Result<String, String> {
     } else {
         trimmed.to_string()
     })
+}
+
+fn parse_models_command(
+    parser: &mut ArgParser,
+    mut shared: SharedArgs,
+    initial_options: RootOptions,
+) -> Result<Command, String> {
+    let mut sections = initial_options.sections;
+    let mut by_agent = initial_options.by_agent;
+    while parser.peek().is_some() {
+        if let Some(arg) = parser.peek()
+            && !arg.starts_with('-')
+            && ccusage_cli::is_directory_shortcut(arg)
+        {
+            set_directory(&mut shared.project, arg)?;
+            parser.next();
+            continue;
+        }
+        if parse_unified_report_arg(parser, &mut sections, &mut by_agent)?.is_some()
+            || parse_directory_options(parser, &mut shared)?
+        {
+            continue;
+        }
+        parse_shared_arg(parser, &mut shared)?;
+    }
+    if sections.is_some() {
+        return Err("The --sections option cannot be used with models.".to_string());
+    }
+    if by_agent {
+        return Err("The --by-agent option cannot be used with models.".to_string());
+    }
+    Ok(Command::Models(ccusage_cli::ModelsArgs {
+        shared,
+        sources: Default::default(),
+    }))
 }
 
 fn parse_projects_command(

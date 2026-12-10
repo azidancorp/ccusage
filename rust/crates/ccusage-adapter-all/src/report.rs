@@ -3,12 +3,14 @@ use crate::{Totals, TotalsRow, cli::SortOrder};
 use super::types::ReportRow;
 
 mod json;
+mod models;
 mod projects;
 mod table;
 
 #[cfg(test)]
 pub(super) use json::sections_report_json;
 pub(super) use json::{print_sections_report_json, report_json_with_agents};
+pub(super) use models::{models_report_json, print_models_table};
 pub(super) use projects::{print_projects_table, projects_report_json};
 pub(super) use table::print_table;
 #[cfg(test)]

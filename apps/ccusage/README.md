@@ -78,7 +78,7 @@ ccusage reads local usage data from coding agent CLIs and turns it into daily, w
 Use `ccusage daily`, `ccusage weekly`, `ccusage monthly`, or `ccusage session` to include every detected source in one report.
 Use `ccusage <agent> weekly` for a focused weekly report, such as `ccusage codex weekly`.
 
-Use `ccusage projects` for all recorded history grouped by Git repository root across agents, sorted by total cost. The table shows significant or recently active projects and combines smaller rows into `Other projects (N)`; `--all` expands every row, and JSON always remains complete. Recorded Claude project context can also reconnect deleted subdirectories to a verified checkout; unresolved paths remain separate. `--by-directory` shows the original directory-level detail. Add `--since` and `--until` to limit the date range, or `--json --by-agent` for project totals with per-agent breakdowns. Usage without a known directory stays visible under a source-specific label or `Unknown project`. See [Project Usage](https://ccusage.com/guide/project-reports).
+Use `ccusage projects` for all recorded history grouped by Git repository root across agents, sorted by total cost. Use `ccusage models` for the same all-agent history grouped by exact model label. The table shows significant or recently active projects and combines smaller rows into `Other projects (N)`; `--all` expands every row, and JSON always remains complete. Recorded Claude project context can also reconnect deleted subdirectories to a verified checkout; unresolved paths remain separate. `--by-directory` shows the original directory-level detail. Add `--since` and `--until` to limit the date range, or `--json --by-agent` for project totals with per-agent breakdowns. Usage without a known directory stays visible under a source-specific label or `Unknown project`. See [Project Usage](https://ccusage.com/guide/project-reports).
 
 For just the current project, use `ccusage .` or `ccusage --directory .`. Both filter the default monthly report to usage recorded in the current directory or its subdirectories. You can also pass another existing directory, such as `ccusage ./my-project`, or an absolute path. Command names take priority over directory names; use `./daily` for a directory named `daily`. To choose a report explicitly, use `ccusage daily --directory .`.
 
@@ -115,6 +115,7 @@ bunx ccusage daily    # All detected sources by day
 bunx ccusage weekly   # All detected sources by week
 bunx ccusage monthly  # All detected sources by month
 bunx ccusage session  # All detected sources by session
+bunx ccusage models   # All detected sources grouped by exact model
 bunx ccusage blocks   # Claude Code 5-hour billing windows
 bunx ccusage statusline  # Claude Code status line for hooks (Beta)
 bunx ccusage codex statusline  # Preview Codex usage; --mcp serves its native statusline

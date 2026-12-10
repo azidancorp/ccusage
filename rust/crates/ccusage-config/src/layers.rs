@@ -138,7 +138,14 @@ fn commands(
         let path = format!("{path}.{name}");
         let known = matches!(
             name.as_str(),
-            "daily" | "weekly" | "monthly" | "session" | "projects" | "blocks" | "statusline"
+            "daily"
+                | "weekly"
+                | "monthly"
+                | "session"
+                | "projects"
+                | "models"
+                | "blocks"
+                | "statusline"
         ) || name.split_once([' ', ':']).is_some_and(|(agent, report)| {
             ccusage_cli::AgentId::from_name(agent).is_some_and(|agent| {
                 ccusage_cli::AgentReportKind::from_name(report).is_some()

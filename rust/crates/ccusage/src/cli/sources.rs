@@ -1,6 +1,6 @@
 use std::ffi::OsString;
 
-use ccusage_cli::{AgentCommandArgs, CliConfig, SourceArgs};
+use ccusage_cli::{AgentCommandArgs, CliConfig, ModelsArgs, SourceArgs};
 use ccusage_config::ConfigContext;
 use ccusage_core::cli::BUILT_IN_AGENT_NAMES;
 
@@ -9,21 +9,49 @@ pub(crate) fn resolve(
     args: &[OsString],
     config: &ConfigContext,
 ) -> Result<(), String> {
+    resolve_sources(
+        &mut unified.sources,
+        args,
+        config,
+        unified.start_of_week,
+        unified.shared.timezone.as_ref(),
+        unified.shared.clock,
+    )
+}
+
+pub(crate) fn resolve_models(
+    models: &mut ModelsArgs,
+    args: &[OsString],
+    config: &ConfigContext,
+) -> Result<(), String> {
+    resolve_sources(
+        &mut models.sources,
+        args,
+        config,
+        ccusage_cli::WeekDay::Monday,
+        models.shared.timezone.as_ref(),
+        models.shared.clock,
+    )
+}
+
+fn resolve_sources(
+    target: &mut std::collections::BTreeMap<String, SourceArgs>,
+    args: &[OsString],
+    config: &ConfigContext,
+    start_of_week: ccusage_cli::WeekDay,
+    timezone: Option<&ccusage_cli::ReportTimezone>,
+    clock: ccusage_cli::ReportClock,
+) -> Result<(), String> {
     for agent in BUILT_IN_AGENT_NAMES {
         let view = config.for_dependency(agent);
-        let report = super::try_parse_report_with(
-            args.to_vec(),
-            &view,
-            unified.start_of_week,
-            unified.shared.timezone.as_ref(),
-            unified.shared.clock,
-        )
-        .map_err(|message| format!("{message} (in {agent} config)"))?;
+        let report =
+            super::try_parse_report_with(args.to_vec(), &view, start_of_week, timezone, clock)
+                .map_err(|message| format!("{message} (in {agent} config)"))?;
         let mut options = view.agent_options(agent);
         if *agent == "claude" {
             options.claude_project = report.options.claude_project.or(options.claude_project);
         }
-        unified.sources.insert(
+        target.insert(
             agent.to_string(),
             SourceArgs::from_options(report.shared, options),
         );

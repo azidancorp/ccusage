@@ -257,6 +257,7 @@ fn command_name(command: Option<&Command>) -> String {
         Some(Command::Statusline(_)) => (None, "statusline"),
         Some(Command::Telemetry(_)) => (None, "telemetry"),
         Some(Command::Projects(_)) => (None, "projects"),
+        Some(Command::Models(_)) => (None, "models"),
         Some(Command::Agent(agent, AgentCommand::Report(args))) => {
             (Some(agent.spec().name), report_name(args.kind))
         }

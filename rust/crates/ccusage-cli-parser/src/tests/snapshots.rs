@@ -30,6 +30,9 @@ fn command_snapshot(command: Command) -> Value {
         Command::Projects(args) => {
             json!({"type": "projects", "shared": shared_snapshot(&args.shared)})
         }
+        Command::Models(args) => {
+            json!({"type": "models", "shared": shared_snapshot(&args.shared)})
+        }
         Command::All(args) => agent_command_snapshot("all", args),
         Command::Claude {
             report: ClaudeReport::Daily(args),

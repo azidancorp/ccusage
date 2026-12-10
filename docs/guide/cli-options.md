@@ -183,7 +183,7 @@ ccusage daily --by-agent --json
 
 ### Project Directory
 
-To report project totals across all recorded history, use `ccusage projects`. The table combines insignificant rows into Other; add `--all` to expand them. JSON always includes every project. Existing subdirectories are grouped under their Git checkout roots; add `--by-directory` to keep each recorded directory separate. Add `--since` / `--until` for a date range or `--order asc` for lowest cost first. See [Project Usage](/guide/project-reports).
+To report project totals across all recorded history, use `ccusage projects`. To report exact model totals, use `ccusage models`; it accepts the same directory filter and also the shorthand `ccusage models .`. The table combines insignificant rows into Other; add `--all` to expand them. JSON always includes every project. Existing subdirectories are grouped under their Git checkout roots; add `--by-directory` to keep each recorded directory separate. Add `--since` / `--until` for a date range or `--order asc` for lowest cost first. See [Project Usage](/guide/project-reports).
 
 Filter unified reports to usage recorded in a directory or its subdirectories:
 
@@ -201,7 +201,7 @@ ccusage daily --directory .
 ccusage --directory . session --json
 ```
 
-The directory shorthand accepts one existing directory plus options. Command names keep their meaning: `ccusage daily` runs a daily report, while `ccusage ./daily` filters the default monthly report to a directory named `daily`. To combine a project filter with an explicit report, use `--directory`; do not combine the directory shorthand with a command or a second project argument.
+The directory shorthand accepts one existing directory plus options. Command names keep their meaning: `ccusage daily` runs a daily report, while `ccusage ./daily` filters the default monthly report to a directory named `daily`. To combine a project filter with an explicit report, use `--directory`; do not combine the bare directory shorthand with a command or a second project argument. `ccusage models <directory>` is the one explicit-command shorthand.
 
 Both shortcuts use the same configuration as a commandless invocation, loaded from the current working directory or `--config`. Selecting another directory does not change where configuration is loaded. Records without a recorded working directory are excluded where the source uses that field for project filtering. Claude Code matches its recorded working directories the same way and uses its encoded project directory names only for records that carry none.
 

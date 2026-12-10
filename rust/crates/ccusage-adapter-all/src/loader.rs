@@ -12,7 +12,9 @@ use crate::{
 };
 use ccusage_adapter_common::rows::SourceRow;
 
-use super::types::{AgentLoadSpec, AgentRows, AllLoadResult, AllSectionsLoadResult, Bucket};
+use super::types::{
+    AgentLoadSpec, AgentRows, AllLoadResult, AllSectionsLoadResult, Bucket, ReportRow,
+};
 
 mod pi_stores;
 mod plan;
@@ -51,6 +53,24 @@ pub(super) fn load_rows(
             })
         }
     }
+}
+
+pub(super) fn load_model_rows(
+    shared: &SharedArgs,
+    sources: &BTreeMap<String, SourceArgs>,
+) -> Result<AllLoadResult> {
+    let run_sources = run_sources(shared, sources)?;
+    let pricing = load_pricing(&run_sources);
+    let loaded = load_day_rows(shared, &run_sources, &pricing)?;
+    Ok(AllLoadResult {
+        rows: loaded
+            .rows
+            .into_iter()
+            .map(|day| ReportRow::Source(day.row))
+            .collect(),
+        detected_agents: loaded.detected_agents,
+        diagnostics: loaded.diagnostics,
+    })
 }
 
 pub(super) fn load_sections(

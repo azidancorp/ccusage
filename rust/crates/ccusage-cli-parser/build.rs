@@ -13,7 +13,7 @@ mod help_codegen;
 
 const CLI_HELP_JSON: &str = "src/cli-help.json";
 const CLI_COMMANDS_JSON: &str = "src/cli-commands.json";
-const ROOT_ONLY_COMMANDS: &[&str] = &["projects", "telemetry"];
+const ROOT_ONLY_COMMANDS: &[&str] = &["projects", "models", "telemetry"];
 
 fn main() -> Result<(), String> {
     println!("cargo:rerun-if-changed={CLI_HELP_JSON}");

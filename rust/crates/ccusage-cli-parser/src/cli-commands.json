@@ -66,6 +66,10 @@
 				"description": "Show all recorded usage grouped by project across agents"
 			},
 			{
+				"name": "models",
+				"description": "Show all recorded usage grouped by model across agents"
+			},
+			{
 				"name": "daily",
 				"description": "Show all detected coding (agent) CLI usage grouped by date"
 			},
@@ -185,6 +189,12 @@
 			"description": "Show all recorded usage grouped by project across agents",
 			"usage": "ccusage projects <OPTIONS>",
 			"options": "projects_options"
+		},
+		{
+			"path": ["models"],
+			"description": "Show all recorded usage grouped by model across agents",
+			"usage": "ccusage models [directory] <OPTIONS>",
+			"options": "models_options"
 		},
 		{
 			"path": ["daily"],

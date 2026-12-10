@@ -70,6 +70,7 @@ impl ReportClock {
 pub enum Command {
     All(AgentCommandArgs),
     Projects(ProjectsArgs),
+    Models(ModelsArgs),
     Claude {
         report: ClaudeReport,
         project: Option<String>,
@@ -121,6 +122,7 @@ impl Command {
     pub fn shared(&self) -> Option<&SharedArgs> {
         match self {
             Self::Projects(args) => Some(&args.shared),
+            Self::Models(args) => Some(&args.shared),
             Self::All(args) | Self::Agent(_, AgentCommand::Report(args)) => Some(&args.shared),
             Self::Claude { report, .. } => Some(match report {
                 ClaudeReport::Daily(args) => &args.shared,
@@ -137,6 +139,7 @@ impl Command {
     pub fn shared_mut(&mut self) -> Option<&mut SharedArgs> {
         match self {
             Self::Projects(args) => Some(&mut args.shared),
+            Self::Models(args) => Some(&mut args.shared),
             Self::All(args) | Self::Agent(_, AgentCommand::Report(args)) => Some(&mut args.shared),
             Self::Claude { report, .. } => Some(match report {
                 ClaudeReport::Daily(args) => &mut args.shared,
@@ -160,6 +163,7 @@ impl Command {
                 ClaudeReport::Session(_) | ClaudeReport::Blocks(_) => None,
             },
             Self::Projects(_)
+            | Self::Models(_)
             | Self::Statusline(_)
             | Self::Telemetry(_)
             | Self::Agent(_, AgentCommand::Statusline(_)) => None,
@@ -292,6 +296,12 @@ pub struct StatuslineArgs {
     pub debug: bool,
     pub model_label_aliases: HashMap<String, String>,
     pub pricing_overrides: BTreeMap<String, PricingOverride>,
+}
+
+#[derive(Clone)]
+pub struct ModelsArgs {
+    pub shared: SharedArgs,
+    pub sources: BTreeMap<String, SourceArgs>,
 }
 
 #[derive(Clone)]

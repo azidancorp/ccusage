@@ -1,5 +1,7 @@
 # JSON Output
 
+For all-time totals grouped by exact model label across agents, use `ccusage models --json`. The output contains `models` and `totals`; every model row has `modelName`, token fields, `totalTokens`, and `cost`, with optional pricing markers. See [Model Usage](/guide/model-reports).
+
 For all-time totals grouped by project across agents, use `ccusage projects --json`. Existing subdirectories are grouped under their Git checkout roots; add `--by-directory` for the recorded-directory view. The output contains `projects` and `totals`; add `--by-agent` for each project's `agentBreakdowns`. See [Project Usage](/guide/project-reports#output-options) for the row fields and unknown-project handling.
 
 ccusage supports structured JSON output for all report types, making it easy to integrate with other tools, scripts, or applications that need to process usage data programmatically.
@@ -17,6 +19,9 @@ ccusage monthly --json
 
 # Session report in JSON format
 ccusage session --json
+
+# Model totals in JSON format
+ccusage models --json
 
 # 5-hour blocks report in JSON format
 ccusage blocks --json

@@ -92,6 +92,7 @@ export default defineConfig({
 						{ text: 'Monthly Usage', link: '/guide/monthly-reports' },
 						{ text: 'Session Usage', link: '/guide/session-reports' },
 						{ text: 'Project Usage', link: '/guide/project-reports' },
+						{ text: 'Model Usage', link: '/guide/model-reports' },
 					],
 				},
 				{
