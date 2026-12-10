@@ -333,7 +333,12 @@ fn projects_report_groups_repository_subdirectories_by_default() {
     let scoped = report(
         &fixture,
         fixture.root(),
-        &["projects", "--directory", nested.to_str().unwrap(), "--json"],
+        &[
+            "projects",
+            "--directory",
+            nested.to_str().unwrap(),
+            "--json",
+        ],
     );
     assert_eq!(scoped["projects"].as_array().unwrap().len(), 1);
     assert_eq!(scoped["totals"]["totalTokens"], 22);
@@ -652,7 +657,11 @@ fn snapshots_projects_json_and_table_layouts() {
 fn project_shortcuts_match_explicit_reports_and_filter_real_source_records() {
     let fixture = project_fixture();
     let project = fixture.path("project with spaces");
-    let expected = report(&fixture, &project, &["monthly", "--directory", ".", "--json"]);
+    let expected = report(
+        &fixture,
+        &project,
+        &["monthly", "--directory", ".", "--json"],
+    );
     assert_eq!(expected["totals"]["totalTokens"], 40);
 
     for args in [

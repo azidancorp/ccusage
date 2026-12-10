@@ -195,8 +195,7 @@ pub(super) fn load_project_rows(
     for (index, source) in sources.iter().enumerate() {
         let id = source.source().id();
         let pricing = pricing.get(id).map(|pricing| &**pricing);
-        let load: Box<dyn FnOnce() -> Result<Vec<SourceRow>> + Send + '_> = match &source.source
-        {
+        let load: Box<dyn FnOnce() -> Result<Vec<SourceRow>> + Send + '_> = match &source.source {
             RunSourceKind::OpenCode => Box::new(move || {
                 // Drops claude-agent turns Claude Code already recorded (#2007).
                 let (entries, claude_diagnostics) =

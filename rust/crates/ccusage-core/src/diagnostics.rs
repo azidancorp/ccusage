@@ -470,7 +470,9 @@ impl IdentitySnapshot {
 fn intern_table(table: Option<String>) -> Option<&'static str> {
     static TABLES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
     let table = table?;
-    let mut tables = TABLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut tables = TABLES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(existing) = tables.get(table.as_str()) {
         return Some(existing);
     }
@@ -549,9 +551,10 @@ impl Diagnostics {
                     let skips = tally.units.entry(unit.clone()).or_default();
                     skips.whole |= whole;
                     for (table, identity) in records {
-                        skips
-                            .records
-                            .insert((intern_table(table.clone()), identity.clone().into_identity()));
+                        skips.records.insert((
+                            intern_table(table.clone()),
+                            identity.clone().into_identity(),
+                        ));
                     }
                 }
                 tally.samples = kind

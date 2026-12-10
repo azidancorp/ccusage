@@ -283,7 +283,11 @@ impl UsageSource for Claude {
         )?;
         diagnostics.emit(shared.debug);
         Ok(Some(
-            deduped.entries.into_iter().map(|entry| entry.entry).collect(),
+            deduped
+                .entries
+                .into_iter()
+                .map(|entry| entry.entry)
+                .collect(),
         ))
     }
 }

@@ -105,8 +105,8 @@ fn token_share(value: u64, total: u128, denominator: u128) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ccusage_adapter_common::rows::{RowUsage, SourceRow};
     use crate::ModelBreakdown;
+    use ccusage_adapter_common::rows::{RowUsage, SourceRow};
 
     fn row(name: &str, cost: f64, tokens: u64) -> ReportRow {
         let mut project = AllAccumulator::default();
@@ -257,9 +257,7 @@ mod tests {
     fn current_date_uses_the_report_timezone() {
         let shared = SharedArgs {
             timezone: Some("Pacific/Kiritimati".parse().unwrap()),
-            clock: ccusage_core::cli::ReportClock::Fixed(
-                "2026-01-01T15:00:00Z".parse().unwrap(),
-            ),
+            clock: ccusage_core::cli::ReportClock::Fixed("2026-01-01T15:00:00Z".parse().unwrap()),
             ..SharedArgs::with_defaults()
         };
         let window = recent_window(&shared, today(&shared));

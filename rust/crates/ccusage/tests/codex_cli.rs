@@ -1331,7 +1331,10 @@ fn cached_rollout_reads_match_fresh_reads_replay_warnings_and_follow_appends() {
     let fixture = Fixture::new();
     fixture.write_file(
         rollout,
-        format!("{}\n{malformed}\n", usage("2026-09-19T23:22:40.000Z", 100, 50)),
+        format!(
+            "{}\n{malformed}\n",
+            usage("2026-09-19T23:22:40.000Z", 100, 50)
+        ),
     );
     let args = ["codex", "daily", "--json"];
     // `codex_command` silences warnings; this test needs them.

@@ -712,21 +712,18 @@ pub fn load_linked_entries_with_cache(
     let mut extras = extra_values.to_vec();
     extras.extend(pricing_inputs(shared));
     let signature = create_file_state_signature(files, &extras);
-    let (entries, snapshot) = load_source_value_with_cache(
-        agent,
-        kind,
-        shared,
-        cache_discriminator,
-        &signature,
-        || {
+    let (entries, snapshot) =
+        load_source_value_with_cache(agent, kind, shared, cache_discriminator, &signature, || {
             let local = diagnostics.isolated();
             let entries = load(&local)?;
             Ok((
-                entries.iter().map(CachedEntry::from_linked).collect::<Vec<_>>(),
+                entries
+                    .iter()
+                    .map(CachedEntry::from_linked)
+                    .collect::<Vec<_>>(),
                 local.snapshot(),
             ))
-        },
-    )?;
+        })?;
     diagnostics.restore(&snapshot);
     Ok(entries.into_iter().map(CachedEntry::into_linked).collect())
 }

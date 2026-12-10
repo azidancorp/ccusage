@@ -74,7 +74,6 @@ pub(crate) fn service_tier_line(timestamp: &str, service_tier: &str) -> String {
 /// following `turn_context`, so tier fixtures append this after each settings line.
 pub(crate) const NEXT_TURN: &str = "\n{\"type\":\"turn_context\",\"payload\":{}}";
 
-
 pub(crate) fn load_rollouts(
     rollouts: &[(&str, &[String])],
     kind: AgentReportKind,

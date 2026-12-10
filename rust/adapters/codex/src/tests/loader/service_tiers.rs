@@ -13,7 +13,8 @@ fn records_service_tier_transitions_for_following_usage() {
                 },
             },
         })
-        .to_string() + crate::test_support::NEXT_TURN
+        .to_string()
+            + crate::test_support::NEXT_TURN
     };
     let token_count = |timestamp: &str, input_tokens: u64| {
         json!({

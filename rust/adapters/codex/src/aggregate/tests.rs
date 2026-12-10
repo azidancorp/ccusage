@@ -654,11 +654,8 @@ fn prices_gpt_5_6_sol_at_the_rate_effective_for_each_event_timestamp() {
             1,
             "{day} must retain its event timestamp"
         );
-        let cost = crate::report::calculate_group_cost(
-            group,
-            Some(&pricing),
-            CodexSpeedPolicy::Auto,
-        );
+        let cost =
+            crate::report::calculate_group_cost(group, Some(&pricing), CodexSpeedPolicy::Auto);
         assert!(
             (cost - expected).abs() < 1e-9,
             "{day}: {cost} != {expected}"
@@ -969,7 +966,8 @@ fn dedupes_copied_token_usage_across_session_files() {
             "thread_settings": { "service_tier": "priority" },
         },
     })
-    .to_string() + crate::test_support::NEXT_TURN;
+    .to_string()
+        + crate::test_support::NEXT_TURN;
     let rollout = format!("{service_tier_line}\n{usage_line}");
     let unclassified_first = fs_fixture!({
         "sessions/a-unclassified.jsonl": &usage_line,
@@ -1137,7 +1135,8 @@ fn tracks_long_context_token_split_per_request() {
             "thread_settings": { "service_tier": "priority" },
         },
     })
-    .to_string() + crate::test_support::NEXT_TURN;
+    .to_string()
+        + crate::test_support::NEXT_TURN;
     let standard_marker = json!({
         "timestamp": "2026-07-09T08:02:00.000Z",
         "type": "event_msg",
@@ -1146,7 +1145,8 @@ fn tracks_long_context_token_split_per_request() {
             "thread_settings": { "service_tier": "default" },
         },
     })
-    .to_string() + crate::test_support::NEXT_TURN;
+    .to_string()
+        + crate::test_support::NEXT_TURN;
     let fixture = fs_fixture!({
         "sessions/root.jsonl": &format!(
             "{fast_marker}\n{long_line}\n{standard_marker}\n{short_line}"
@@ -1226,7 +1226,8 @@ fn parallel_merge_preserves_speed_and_long_context_buckets() {
                     "thread_settings": { "service_tier": service_tier },
                 },
             })
-            .to_string() + crate::test_support::NEXT_TURN,
+            .to_string()
+                + crate::test_support::NEXT_TURN,
             json!({
                 "timestamp": usage_timestamp,
                 "type": "event_msg",

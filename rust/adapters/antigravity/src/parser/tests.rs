@@ -353,7 +353,10 @@ fn normalizes_newer_gemini_model_placeholders_and_ids() {
 
 #[test]
 fn maps_m149_id_and_placeholder_to_gemini_3_5_flash_high() {
-    assert_eq!(model_from_id(1149).as_deref(), Some("gemini-3.5-flash-high"));
+    assert_eq!(
+        model_from_id(1149).as_deref(),
+        Some("gemini-3.5-flash-high")
+    );
     assert_eq!(
         normalize_antigravity_model("model_placeholder_m149").as_deref(),
         Some("gemini-3.5-flash-high")

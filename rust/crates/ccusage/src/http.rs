@@ -20,29 +20,54 @@ const CACHE_FILE_MAX_BYTES: u64 = PRICING_FETCH_MAX_BYTES + CACHE_ETAG_MAX_BYTES
 
 pub(crate) fn fetch_json(url: &str, load: &mut dyn FnMut(&str) -> bool) -> io::Result<()> {
     let filename = match url {
-        "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json" => "litellm-pricing.json",
+        "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json" => {
+            "litellm-pricing.json"
+        }
         "https://models.dev/api.json" => "models-dev-api.json",
         _ => return fetch_json_with_cache_dir(url, default_cache_dir().as_deref(), load),
     };
     let http_cache = default_cache_dir();
-    let Some(dir) = http_cache.as_deref().and_then(Path::parent).map(|root| root.join("pricing")) else {
+    let Some(dir) = http_cache
+        .as_deref()
+        .and_then(Path::parent)
+        .map(|root| root.join("pricing"))
+    else {
         return fetch_json_with_cache_dir(url, None, load);
     };
     let path = dir.join(filename);
-    let fresh = fs::metadata(&path).and_then(|m| m.modified()).ok()
-        .and_then(|t| t.elapsed().ok()).is_some_and(|age| age <= Duration::from_secs(2 * 86400));
+    let fresh = fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age <= Duration::from_secs(2 * 86400));
     let cached = || read_bounded_body(fs::File::open(&path)?, PRICING_FETCH_MAX_BYTES);
-    if fresh && let Ok(json) = cached() && load(&json) { return Ok(()); }
+    if fresh
+        && let Ok(json) = cached()
+        && load(&json)
+    {
+        return Ok(());
+    }
     let result = fetch_json_with_cache_dir(url, http_cache.as_deref(), &mut |json| {
-        if !load(json) { return false; }
+        if !load(json) {
+            return false;
+        }
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let tmp = dir.join(format!(".{filename}.{}.{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let tmp = dir.join(format!(
+            ".{filename}.{}.{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         if fs::create_dir_all(&dir).is_ok() && fs::write(&tmp, json).is_ok() {
             let _ = fs::rename(&tmp, &path);
         }
         true
     });
-    if result.is_err() && let Ok(json) = cached() && load(&json) { return Ok(()); }
+    if result.is_err()
+        && let Ok(json) = cached()
+        && load(&json)
+    {
+        return Ok(());
+    }
     result
 }
 

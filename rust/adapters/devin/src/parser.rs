@@ -270,7 +270,11 @@ fn effort_base_model(model: &str) -> Option<&str> {
     ["-low", "-medium", "-high", "-xhigh"]
         .iter()
         .find_map(|suffix| model.strip_suffix(suffix))
-        .filter(|base| ["gemini-", "claude-", "gpt-"].iter().any(|p| base.starts_with(p)))
+        .filter(|base| {
+            ["gemini-", "claude-", "gpt-"]
+                .iter()
+                .any(|p| base.starts_with(p))
+        })
 }
 
 #[cfg(test)]

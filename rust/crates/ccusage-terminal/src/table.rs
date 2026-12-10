@@ -105,7 +105,11 @@ impl SimpleTable {
         {
             compact_first_cell(&mut cells);
         }
-        self.rows.push(Some(TableRow { cells, first_align, attached }));
+        self.rows.push(Some(TableRow {
+            cells,
+            first_align,
+            attached,
+        }));
     }
 
     pub fn separator(&mut self) {
@@ -152,7 +156,11 @@ impl SimpleTable {
                 None => lines.push(border('├', '┼', '┤', &widths)),
             }
             if row.is_some()
-                && self.rows.get(row_index + 1).and_then(Option::as_ref).is_some_and(|next| !next.attached)
+                && self
+                    .rows
+                    .get(row_index + 1)
+                    .and_then(Option::as_ref)
+                    .is_some_and(|next| !next.attached)
             {
                 lines.push(border('├', '┼', '┤', &widths));
             }
@@ -242,21 +250,25 @@ impl SimpleTable {
                 }
             })
             .collect::<Vec<_>>();
-        let fit = |widths, first_column_min| fit_widths_to_terminal(
-            widths,
-            &self.columns,
-            self.terminal_width,
-            first_column_min,
-            model_column.is_some(),
-            ContentWidths {
-                numeric: &numeric_content_widths,
-                text: &text_content_widths,
-            },
-            self.compact_dates,
-        );
+        let fit = |widths, first_column_min| {
+            fit_widths_to_terminal(
+                widths,
+                &self.columns,
+                self.terminal_width,
+                first_column_min,
+                model_column.is_some(),
+                ContentWidths {
+                    numeric: &numeric_content_widths,
+                    text: &text_content_widths,
+                },
+                self.compact_dates,
+            )
+        };
         if self.compact_dates {
             let full = fit(widths.clone(), 12);
-            if full.first().is_some_and(|width| *width >= 12) && cli_table_required_width(&full) <= self.terminal_width {
+            if full.first().is_some_and(|width| *width >= 12)
+                && cli_table_required_width(&full) <= self.terminal_width
+            {
                 return full;
             }
         }

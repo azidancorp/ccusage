@@ -10,8 +10,8 @@ use super::{
 use crate::{
     Color, ColumnKind, Result, SimpleTable,
     cli::{AgentReportKind, SharedArgs},
-    color, format_breakdown_model_label, format_currency, format_models_multiline,
-    format_number, print_box_title, print_estimated_pricing_notes_for_models,
+    color, format_breakdown_model_label, format_currency, format_models_multiline, format_number,
+    print_box_title, print_estimated_pricing_notes_for_models,
     print_missing_pricing_warnings_for_models, should_use_compact_layout,
     types::ReportRow,
 };
@@ -76,8 +76,7 @@ pub(crate) fn print_projects_table(rows: &[ReportRow], shared: &SharedArgs) -> R
             ],
         )
     } else {
-        let (mut headers, mut columns) =
-            all_table_columns(AgentReportKind::Session, false, false);
+        let (mut headers, mut columns) = all_table_columns(AgentReportKind::Session, false, false);
         headers[0] = "Project";
         headers.remove(AGENT_COLUMN);
         columns.remove(AGENT_COLUMN);
@@ -93,8 +92,8 @@ pub(crate) fn print_projects_table(rows: &[ReportRow], shared: &SharedArgs) -> R
         headers.pop();
         columns.pop();
     }
-    let mut table =
-        SimpleTable::new(headers, columns, crate::terminal_style(shared)).with_terminal_width(width);
+    let mut table = SimpleTable::new(headers, columns, crate::terminal_style(shared))
+        .with_terminal_width(width);
     let shape = |mut cells: Vec<String>| {
         if !show_models {
             cells.remove(models_column);

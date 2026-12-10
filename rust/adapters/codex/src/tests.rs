@@ -1146,7 +1146,8 @@ fn prices_rollout_service_tiers_across_loading_and_report_modes() {
                         "thread_settings": { "service_tier": tier },
                     },
                 })
-                .to_string() + crate::test_support::NEXT_TURN,
+                .to_string()
+                    + crate::test_support::NEXT_TURN,
                 json!({
                     "timestamp": timestamp,
                     "type": "event_msg",

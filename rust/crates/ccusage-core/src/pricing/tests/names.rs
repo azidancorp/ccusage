@@ -200,7 +200,10 @@ fn pony_alpha_prices_as_glm_5_at_the_official_rates() {
     assert_eq!(pony.input, 1.0e-6);
     assert_eq!(pony.output, 3.2e-6);
     assert_eq!(pony.cache_read, Some(0.2e-6));
-    assert_eq!(pricing.context_limit("openrouter/pony-alpha"), Some(200_000));
+    assert_eq!(
+        pricing.context_limit("openrouter/pony-alpha"),
+        Some(200_000)
+    );
 }
 
 #[test]

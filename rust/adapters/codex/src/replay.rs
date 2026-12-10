@@ -425,8 +425,7 @@ impl CodexSessionMetadata {
     }
 
     pub(super) fn from_parts(parts: MetadataParts) -> Self {
-        let (is_session_meta, session_id, parent_id, lineage_parent_id, timestamp, spawned) =
-            parts;
+        let (is_session_meta, session_id, parent_id, lineage_parent_id, timestamp, spawned) = parts;
         Self {
             is_session_meta,
             session_id,
