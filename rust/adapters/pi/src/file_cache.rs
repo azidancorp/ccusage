@@ -12,8 +12,8 @@ use crate::parser::{
     ParentSession, PiCanonicalSession, PiCanonicalUsage, PiReplayUsagePath, PiSessionHeader,
 };
 
-const CACHE_VERSION: u32 = 1;
-const CACHE_FILE: &str = "pi-file-events-v1.json";
+const CACHE_VERSION: u32 = 2;
+const CACHE_FILE: &str = "pi-file-events-v2.json";
 const MAX_VARIANTS_PER_FILE: usize = 8;
 
 pub(crate) struct CachedRead {
@@ -285,6 +285,8 @@ struct StoredRead {
     header: Option<StoredHeader>,
     #[serde(rename = "u", default)]
     usage: Vec<StoredUsage>,
+    #[serde(rename = "i")]
+    inherited_usage: usize,
     #[serde(rename = "p", default)]
     replay_usage_path: StoredReplayUsagePath,
     #[serde(rename = "d", default)]
@@ -295,6 +297,10 @@ struct StoredRead {
 struct StoredHeader {
     #[serde(rename = "c")]
     cwd: Option<String>,
+    #[serde(rename = "s")]
+    session_id: Option<String>,
+    #[serde(rename = "i")]
+    inherited_through_entry_id: Option<String>,
     #[serde(rename = "p")]
     parent_session: StoredParentSession,
     #[serde(rename = "t")]
@@ -331,6 +337,7 @@ impl StoredRead {
     fn from_read(read: &CachedRead) -> Self {
         Self {
             header: read.session.header.as_ref().map(StoredHeader::from_header),
+            inherited_usage: read.session.inherited_usage,
             usage: read
                 .session
                 .usage
@@ -346,6 +353,7 @@ impl StoredRead {
         CachedRead {
             session: PiCanonicalSession {
                 header: self.header.as_ref().map(StoredHeader::to_header),
+                inherited_usage: self.inherited_usage,
                 usage: self.usage.iter().map(StoredUsage::to_usage).collect(),
                 replay_usage_path: self.replay_usage_path.to_path(),
             },
@@ -358,6 +366,8 @@ impl StoredHeader {
     fn from_header(header: &PiSessionHeader) -> Self {
         Self {
             cwd: header.cwd.as_deref().map(str::to_owned),
+            session_id: header.session_id.clone(),
+            inherited_through_entry_id: header.inherited_through_entry_id.clone(),
             parent_session: StoredParentSession::from_parent(&header.parent_session),
             timestamp: header.timestamp.map(crate::TimestampMs::as_millis),
         }
@@ -366,6 +376,8 @@ impl StoredHeader {
     fn to_header(&self) -> PiSessionHeader {
         PiSessionHeader {
             cwd: self.cwd.as_deref().map(Arc::from),
+            session_id: self.session_id.clone(),
+            inherited_through_entry_id: self.inherited_through_entry_id.clone(),
             parent_session: self.parent_session.to_parent(),
             timestamp: self.timestamp.map(crate::TimestampMs::from_millis),
         }

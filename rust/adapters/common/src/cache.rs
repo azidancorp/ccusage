@@ -171,14 +171,25 @@ pub fn load_usage_summaries_with_cache(
     signature: &str,
     load_summaries: impl FnOnce() -> Result<Vec<UsageSummary>>,
 ) -> Result<Vec<UsageSummary>> {
-    let cached =
-        load_source_value_with_cache(agent, kind, shared, cache_discriminator, signature, || {
-            load_summaries().map(|rows| {
-                rows.into_iter()
-                    .map(CachedUsageSummary::from)
-                    .collect::<Vec<_>>()
-            })
-        })?;
+    let Some(path) = source_value_cache_path(agent, kind, shared, cache_discriminator) else {
+        return load_summaries();
+    };
+    if let Some(cached) = read_source_value_cache::<Vec<CachedUsageSummary>>(&path, signature) {
+        return Ok(cached.into_iter().map(UsageSummary::from).collect());
+    }
+    let rows = load_summaries()?;
+    if rows
+        .iter()
+        .flat_map(|row| &row.model_breakdowns)
+        .any(|model| model.tier_breakdowns.is_some())
+    {
+        return Ok(rows);
+    }
+    let cached = rows
+        .into_iter()
+        .map(CachedUsageSummary::from)
+        .collect::<Vec<_>>();
+    write_source_value_cache(&path, signature, &cached);
     Ok(cached.into_iter().map(UsageSummary::from).collect())
 }
 
@@ -517,6 +528,7 @@ impl From<CachedModelBreakdown> for ModelBreakdown {
             extra_total_tokens: model.extra_total_tokens,
             cost: f64::from_bits(model.cost_bits),
             stored_cost: model.stored_cost_bits.map(f64::from_bits),
+            tier_breakdowns: None,
             missing_pricing: model.missing_pricing,
             estimated_pricing: model.estimated_pricing,
             cache_creation_1h_tokens: model.cache_creation_1h_tokens,

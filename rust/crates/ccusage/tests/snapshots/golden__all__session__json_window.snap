@@ -1,5 +1,6 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
+assertion_line: 331
 description: COLUMNS=200 ccusage session --offline --json --since 20251231 --until 20260101
 ---
 exit: 0
@@ -3105,7 +3106,7 @@ exit: 0
     "cacheReadTokens": 569214,
     "inputTokens": 874719,
     "outputTokens": 32283,
-    "totalCost": 15.020779175000005,
+    "totalCost": 15.020779175000001,
     "totalTokens": 1491649,
     "unpricedModels": [
       "GLM-5.3",

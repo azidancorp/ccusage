@@ -1,6 +1,6 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 330
+assertion_line: 331
 description: COLUMNS=200 ccusage codex daily --offline --json --mode calculate
 ---
 exit: 0
@@ -60,6 +60,15 @@ exit: 0
           "isFallback": false,
           "outputTokens": 57,
           "reasoningOutputTokens": 5,
+          "tierBreakdowns": [
+            {
+              "cacheCreationTokens": 0,
+              "cacheReadTokens": 50,
+              "inputTokens": 520,
+              "outputTokens": 57,
+              "tier": "ultrafast"
+            }
+          ],
           "totalTokens": 627
         }
       },

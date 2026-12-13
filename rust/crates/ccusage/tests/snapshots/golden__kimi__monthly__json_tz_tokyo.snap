@@ -1,6 +1,6 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 330
+assertion_line: 331
 description: COLUMNS=200 ccusage kimi monthly --offline --json --timezone Asia/Tokyo
 ---
 exit: 0
@@ -116,7 +116,7 @@ exit: 0
     "cacheReadTokens": 77000,
     "inputTokens": 17261,
     "outputTokens": 3974,
-    "totalCost": 0.058806599999999994,
+    "totalCost": 0.05880659999999999,
     "totalTokens": 100487,
     "unpricedModels": [
       "kimi-mystery-1"

@@ -1,5 +1,6 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
+assertion_line: 331
 description: COLUMNS=200 ccusage session --offline --json --mode calculate
 ---
 exit: 0
@@ -645,7 +646,16 @@ exit: 0
           "cost": 0.00969,
           "inputTokens": 520,
           "modelName": "gpt-6.1-sol",
-          "outputTokens": 57
+          "outputTokens": 57,
+          "tierBreakdowns": [
+            {
+              "cacheCreationTokens": 0,
+              "cacheReadTokens": 50,
+              "inputTokens": 520,
+              "outputTokens": 57,
+              "tier": "ultrafast"
+            }
+          ]
         },
         {
           "cacheCreationTokens": 0,
@@ -5487,7 +5497,7 @@ exit: 0
     "cacheReadTokens": 1324900,
     "inputTokens": 1270222,
     "outputTokens": 56074,
-    "totalCost": 4.799448375000007,
+    "totalCost": 4.799448375000001,
     "totalTokens": 2679065,
     "unpricedModels": [
       "GLM-5.3",

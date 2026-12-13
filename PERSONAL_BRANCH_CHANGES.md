@@ -8,6 +8,20 @@ need separate entries.
 
 ## Audit Baseline
 
+- 2026-12-13: fast-forwarded local `main` from `5a60e73d` to `upstream/main`
+  `ad7c3f70` (169 commits through v20.1.3) and merged it into `personal`.
+  - Adopted recorded Codex `tierBreakdowns` (#2624). The reported tier
+    follows the next `turn_context` like pricing, but never includes the
+    historical Fast fallback. A paired copy can supply a missing report
+    tier without changing pricing. The grouped cache now stores both.
+  - Adopted OpenCode `session_part` links (#2627) and Pi/omp title lines,
+    session-ID parents, and inherited prefixes (#2631) on cold and warm
+    loads. The cache formats below supersede the previous versions.
+  - Adopted highest-cost-first session lists, order-independent report
+    totals, frozen pricing for tests, and report-specific schema defaults.
+    Preserved the monthly default, directory shorthand, `projects`, `models`,
+    Devin, and the personal table layout. Both cross-agent ranking commands
+    default to descending cost.
 - Last audited: 2026-11-30. Full-divergence audit against merge-base
   `5a60e73d` (393 divergent files, mostly golden snapshots and generated
   schema). Corrected stale sections in place: Codex aggregation/cache framing,
@@ -17,8 +31,8 @@ need separate entries.
   audit: catalog-alias pricing for Kimi/OpenCode slugs, Devin Gemini effort
   resolution, the seaglass zero override, terminal attached breakdown rows,
   operator install tooling, the pricing-catalog 2-day reuse window, and the
-  projects-report config boundary. `upstream/main` has 43 commits not yet
-  merged; merge them before the next audit baseline.
+  projects-report config boundary. The 43 upstream commits pending at that
+  audit are included in the 2026-12-13 merge.
 - Last audited: 2026-11-29. Fast-forwarded local `main` to `upstream/main`
   `5a60e73d` (691 commits) and merged it into `personal`. Upstream rewrote the
   adapter layer (`UsageSource`/`EntrySource`, `SourceRow`/`ReportRow`), deleted
@@ -213,7 +227,7 @@ fallback), `paths.rs` (no configured tier).
 
 Origins: `bdd51021` and `0b90dd79`.
 
-Status 2026-12-02 (after the second-phase source-cache restoration):
+Status 2026-12-13:
 
 - Usage caches are opt-in: `ccusage_core::usage_cache::enable()` is called by
   the `ccusage` binary, so library tests never touch the user's cache. CLI
@@ -222,7 +236,7 @@ Status 2026-12-02 (after the second-phase source-cache restoration):
   under `codex-file-events-personal-v2.json`; format v2 additionally records
   logged model identities for pricing-shape validation. Exact unchanged
   grouped reports are cached under discriminator
-  `codex-grouped-report-personal-v1`, skipping parse, replay settlement,
+  `codex-grouped-report-personal-v2`, skipping parse, replay settlement,
   dedupe, grouping, and report folding on an exact hit. This grouped cache is
   deliberately conservative: appended or rewritten rollouts still invalidate
   it, although unchanged rollout parse entries are reused. Rate-only catalog
@@ -235,10 +249,12 @@ Status 2026-12-02 (after the second-phase source-cache restoration):
   every time. Appended or changed transcripts are reparsed completely;
   newline-safe parser checkpoints remain future work.
 - OpenCode: the exact priced-entry cache discriminator is
-  `opencode-entries-personal-v4`. The dominant v2 `session_message` SQLite
+  `opencode-entries-personal-v5`. The dominant v2 `session_message` SQLite
   path additionally has row-level incremental reuse under
-  `opencode-v2-rows-personal-v1`: unchanged rows need no payload refetch after
+  `opencode-v2-rows-personal-v2`: unchanged rows need no payload refetch after
   ordinary database growth, while changed rows refetch only a bounded round.
+  For links stored in `session_part`, cache the lookup instruction rather
+  than the session ID: parts can change without a message row changing.
   v1 rows, legacy JSON imports, and schemas without `time_updated` remain
   conservative. Cached OpenCode outcomes are still priced entries, so pricing
   or implementation semantics changes must bump the discriminator rather than
@@ -252,7 +268,8 @@ Status 2026-12-02 (after the second-phase source-cache restoration):
   reparsed completely.
 - Pi: `rust/adapters/pi/src/file_cache.rs` caches canonical pre-pricing
   session headers, usage facts, exact timestamp text, entry-link-derived
-  replay paths, source-cost bits, and diagnostics in `pi-file-events-v1.json`.
+  replay paths, inherited usage counts, source-cost bits, and diagnostics
+  in `pi-file-events-v2.json`.
   Variants include the exact store root, store name, and discovery-path
   spelling. Cross-file replay planning, dedupe, mode/source-cost selection,
   pricing, timezone materialization, filtering, sorting, and aggregation still
@@ -666,6 +683,14 @@ filters entries before grouping. See the [project report guide](docs/guide/proje
   transcript folder slug, conflicting cwds poison the context rather than
   choosing one, and moved or deleted directories resolve only when the nearest
   surviving ancestor stays inside the same git root.
+
+## Cross-Agent Model Report
+
+`ccusage models` (`05afe3b3`) groups usage across agents by exact model
+label, highest cost first. Residual tokens and costs go to `unknown`.
+Unlike `projects`, it uses the unified source resolver, including source
+defaults and named Pi stores. It accepts a positional directory as well
+as `--directory`, and rejects `--sections` and `--by-agent`.
 
 ## Devin CLI Source
 

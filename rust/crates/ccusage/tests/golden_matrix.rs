@@ -245,9 +245,17 @@ fn focused_week_start_controls_buckets_and_last_together() {
                 report["totals"]["totalTokens"], expected["totals"]["totalTokens"],
                 "{agent}"
             );
-            assert_eq!(
-                report["totals"]["totalCost"], expected["totals"]["totalCost"],
-                "{agent}"
+            let cost = |report: &serde_json::Value| {
+                let totals = &report["totals"];
+                totals["totalCost"]
+                    .as_f64()
+                    .or_else(|| totals["costUSD"].as_f64())
+                    .unwrap()
+            };
+            let (weekly_cost, daily_cost) = (cost(&report), cost(&expected));
+            assert!(
+                (weekly_cost - daily_cost).abs() <= 1e-9 * daily_cost.abs().max(1.0),
+                "{agent}: weekly {weekly_cost} vs daily {daily_cost}"
             );
         }
     }
@@ -731,8 +739,7 @@ fn every_accepted_agent_report_is_in_the_matrix() {
 
     let (kinds, agents): (BTreeSet<&str>, BTreeSet<&str>) = commands
         .iter()
-        // Personal: `projects` is a cross-agent report, not an agent.
-        .filter(|command| !matches!(command.as_str(), "telemetry" | "projects"))
+        .filter(|command| !matches!(command.as_str(), "telemetry" | "projects" | "models"))
         .map(String::as_str)
         .partition(|command| ALL_REPORT_KINDS.contains(command));
     assert_eq!(

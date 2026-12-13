@@ -20,6 +20,7 @@ mod files;
 mod forks;
 mod incremental;
 mod messages;
+mod parts;
 mod schema;
 mod session_aggregate;
 mod session_messages;
@@ -80,7 +81,7 @@ pub(super) fn load_entries_with_native_sessions_with_diagnostics(
 }
 
 /// Bump when the entries OpenCode loads for unchanged files can change.
-const CACHE_DISCRIMINATOR: &str = "opencode-entries-personal-v4";
+const CACHE_DISCRIMINATOR: &str = "opencode-entries-personal-v5";
 
 /// Every file whose state decides the loaded entries: each directory's
 /// database with its write-ahead log, and the legacy message files.

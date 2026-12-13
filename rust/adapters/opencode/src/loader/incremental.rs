@@ -23,12 +23,11 @@ use ccusage_core::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::LinkedEntry;
 use super::session_messages::{RowOutcome, SessionMessageMeta};
-use crate::parser::SessionMessageKind;
+use crate::parser::{NativeLink, SessionMessageKind};
 
-const INCREMENTAL_CACHE_VERSION: u32 = 1;
-const INCREMENTAL_CACHE_DISCRIMINATOR: &str = "opencode-v2-rows-personal-v1";
+const INCREMENTAL_CACHE_VERSION: u32 = 2;
+const INCREMENTAL_CACHE_DISCRIMINATOR: &str = "opencode-v2-rows-personal-v2";
 
 #[cfg(test)]
 pub(crate) static PAYLOAD_FETCHES: std::sync::atomic::AtomicUsize =
@@ -143,6 +142,7 @@ enum CachedOutcome {
     Entry {
         compaction: bool,
         entry: CachedEntry,
+        link: NativeLink,
     },
     Skipped,
     MissingTimestamp,
@@ -155,9 +155,10 @@ enum CachedOutcome {
 impl CachedOutcome {
     fn from_outcome(outcome: &RowOutcome) -> Self {
         match outcome {
-            RowOutcome::Entry(kind, linked) => Self::Entry {
+            RowOutcome::Entry(kind, entry, link) => Self::Entry {
                 compaction: *kind == SessionMessageKind::Compaction,
-                entry: CachedEntry::from_linked(linked),
+                entry: CachedEntry::from_entry(entry),
+                link: link.clone(),
             },
             RowOutcome::Skipped => Self::Skipped,
             RowOutcome::Unreadable => unreachable!(),
@@ -171,13 +172,18 @@ impl CachedOutcome {
 
     fn to_outcome(&self) -> RowOutcome {
         match self {
-            Self::Entry { compaction, entry } => RowOutcome::Entry(
+            Self::Entry {
+                compaction,
+                entry,
+                link,
+            } => RowOutcome::Entry(
                 if *compaction {
                     SessionMessageKind::Compaction
                 } else {
                     SessionMessageKind::Assistant
                 },
-                Box::new(entry.clone().into_linked()),
+                Box::new(entry.clone().into_entry()),
+                link.clone(),
             ),
             Self::Skipped => RowOutcome::Skipped,
             Self::MissingTimestamp => RowOutcome::MissingTimestamp,
@@ -339,11 +345,10 @@ struct CachedEntry {
     missing_pricing_model: Option<String>,
     estimated_pricing: bool,
     stored_cost: Option<u64>,
-    linked: Option<String>,
 }
 
 impl CachedEntry {
-    fn from_linked((entry, linked): &LinkedEntry) -> Self {
+    fn from_entry(entry: &LoadedEntry) -> Self {
         let usage = &entry.usage;
         Self {
             u: [
@@ -380,12 +385,11 @@ impl CachedEntry {
             missing_pricing_model: entry.missing_pricing_model.clone(),
             estimated_pricing: entry.estimated_pricing,
             stored_cost: entry.stored_cost.map(f64::to_bits),
-            linked: linked.as_deref().map(str::to_string),
         }
     }
 
-    fn into_linked(self) -> LinkedEntry {
-        let entry = LoadedEntry {
+    fn into_entry(self) -> LoadedEntry {
+        LoadedEntry {
             usage: TokenUsageRaw {
                 input_tokens: self.u[0],
                 output_tokens: self.u[1],
@@ -417,7 +421,6 @@ impl CachedEntry {
             missing_pricing_model: self.missing_pricing_model,
             estimated_pricing: self.estimated_pricing,
             stored_cost: self.stored_cost.map(f64::from_bits),
-        };
-        (entry, self.linked.map(Into::into))
+        }
     }
 }

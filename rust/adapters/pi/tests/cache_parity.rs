@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 const CHILD_OUT: &str = "PI_CACHE_CHILD_OUT";
 const DISABLE_CACHE: &str = "PI_CACHE_DISABLE";
-const CACHE_FILE: &str = "ccusage/usage-rust/pi-file-events-v1.json";
+const CACHE_FILE: &str = "ccusage/usage-rust/pi-file-events-v2.json";
 
 fn session_line(id: &str, timestamp: &str, parent: Option<&Path>) -> String {
     let mut line = json!({

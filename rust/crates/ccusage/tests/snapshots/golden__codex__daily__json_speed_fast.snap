@@ -1,6 +1,6 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 330
+assertion_line: 331
 description: COLUMNS=200 ccusage codex daily --offline --json --speed fast
 ---
 exit: 0
@@ -60,6 +60,15 @@ exit: 0
           "isFallback": false,
           "outputTokens": 57,
           "reasoningOutputTokens": 5,
+          "tierBreakdowns": [
+            {
+              "cacheCreationTokens": 0,
+              "cacheReadTokens": 50,
+              "inputTokens": 520,
+              "outputTokens": 57,
+              "tier": "ultrafast"
+            }
+          ],
           "totalTokens": 627
         }
       },
@@ -118,7 +127,7 @@ exit: 0
     {
       "cacheCreationTokens": 300,
       "cacheReadTokens": 3680,
-      "costUSD": 0.02778,
+      "costUSD": 0.027780000000000003,
       "date": "2026-01-01",
       "inputTokens": 3500,
       "models": {

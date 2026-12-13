@@ -31,7 +31,7 @@ struct CodexAggregateRun<'a> {
     diagnostics: &'a Diagnostics,
 }
 
-const REPORT_CACHE_DISCRIMINATOR: &str = "codex-grouped-report-personal-v1";
+const REPORT_CACHE_DISCRIMINATOR: &str = "codex-grouped-report-personal-v2";
 const REPORT_CACHE_POLICY: &str = "exact-files-pricing-shape-v1";
 
 #[derive(serde::Serialize, serde::Deserialize)]

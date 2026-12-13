@@ -8,7 +8,7 @@ publish.workspace = true
 ccusage-adapter-common = { workspace = true, features = ["sqlite"] }
 ccusage-core.workspace = true
 jiff.workspace = true
-serde.workspace = true
+serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
 sqlite.workspace = true
 
