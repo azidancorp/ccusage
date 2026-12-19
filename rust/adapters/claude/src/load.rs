@@ -311,7 +311,9 @@ fn load_entries_with_mode(
     if loaded_files.is_empty() {
         crate::file_cache::flush();
         return Ok(DedupedEntries {
-            detected: pruned.iter().any(|file| daily::has_usage(file)),
+            detected: pruned.iter().any(|file| {
+                daily::has_usage(file, containing_projects_root(file, &projects_roots))
+            }),
             ..DedupedEntries::default()
         });
     }
@@ -331,7 +333,10 @@ fn load_entries_with_mode(
         shared,
         format!("Kept {} usage entries after deduplication", entries.len()),
     );
-    let detected = !entries.is_empty() || pruned.iter().any(|file| daily::has_usage(file));
+    let detected = !entries.is_empty()
+        || pruned
+            .iter()
+            .any(|file| daily::has_usage(file, containing_projects_root(file, &projects_roots)));
     crate::file_cache::flush();
     Ok(DedupedEntries {
         entries,

@@ -1,0 +1,24 @@
+---
+source: crates/ccusage/tests/golden/mod.rs
+description: "COLUMNS=200 ccusage monthly --offline --config [ROOT]/pi/config/ccusage.json"
+---
+exit: 0
+--- stdout ---
+┌──────────┬───────────────┬───────────┬───────────┬───────────────┬─────────────┬───────────────┬─────────────┐
+│ Month    │ Agent         │     Input │    Output │  Cache Create │  Cache Read │  Total Tokens │  Cost (USD) │
+├──────────┼───────────────┼───────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┤
+│ 2025-12  │ All           │    10,462 │     1,991 │         2,085 │      27,949 │        42,487 │       $9.07 │
+│          │ - omp         │     1,430 │       143 │            50 │         500 │         2,123 │       $0.51 │
+│          │ - pi-agent    │     9,032 │     1,848 │         2,035 │      27,449 │        40,364 │       $8.57 │
+├──────────┼───────────────┼───────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┤
+│ 2026-01  │ All           │     5,885 │     1,683 │           200 │      17,000 │        25,518 │       $0.56 │
+│          │ - omp         │       130 │        13 │             0 │           0 │           143 │       $0.00 │
+│          │ - pi-agent    │     5,755 │     1,670 │           200 │      17,000 │        25,375 │       $0.56 │
+├──────────┼───────────────┼───────────┼───────────┼───────────────┼─────────────┼───────────────┼─────────────┤
+│ Total    │               │    16,347 │     3,674 │         2,285 │      44,949 │        68,005 │       $9.63 │
+└──────────┴───────────────┴───────────┴───────────┴───────────────┴─────────────┴───────────────┴─────────────┘
+
+--- stderr ---
+WARN  Missing embedded pricing for [omp] pi-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for [pi] pi-mystery-1; cost excludes this model. Run without --offline or update ccusage after pricing is added.
+WARN  Missing embedded pricing for [pi] pi-mystery-2; cost excludes this model. Run without --offline or update ccusage after pricing is added.

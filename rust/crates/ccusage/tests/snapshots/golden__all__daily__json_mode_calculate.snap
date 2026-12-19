@@ -1,6 +1,5 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 331
 description: COLUMNS=200 ccusage daily --offline --json --mode calculate
 ---
 exit: 0
@@ -1408,7 +1407,7 @@ exit: 0
       "agent": "all",
       "cacheCreationTokens": 1700,
       "cacheReadTokens": 529180,
-      "inputTokens": 127538,
+      "inputTokens": 127758,
       "metadata": {
         "agents": [
           "amp",
@@ -1454,10 +1453,10 @@ exit: 0
         {
           "cacheCreationTokens": 0,
           "cacheReadTokens": 0,
-          "cost": 0.0675,
-          "inputTokens": 2000,
+          "cost": 0.06885000000000001,
+          "inputTokens": 2060,
           "modelName": "[pi] claude-opus-4-20250514",
-          "outputTokens": 500
+          "outputTokens": 506
         },
         {
           "cacheCreationTokens": 990,
@@ -1598,6 +1597,14 @@ exit: 0
         {
           "cacheCreationTokens": 0,
           "cacheReadTokens": 0,
+          "cost": 0.000195,
+          "inputTokens": 110,
+          "modelName": "[pi] claude-haiku-4-5-20251001",
+          "outputTokens": 17
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
           "cost": 0.000175,
           "inputTokens": 500,
           "modelName": "grok-code-fast-1",
@@ -1626,14 +1633,6 @@ exit: 0
           "inputTokens": 200,
           "modelName": "gpt-5-mini",
           "outputTokens": 20
-        },
-        {
-          "cacheCreationTokens": 0,
-          "cacheReadTokens": 0,
-          "cost": 0.00008999999999999999,
-          "inputTokens": 40,
-          "modelName": "[pi] claude-haiku-4-5-20251001",
-          "outputTokens": 10
         },
         {
           "cacheCreationTokens": 0,
@@ -1751,10 +1750,10 @@ exit: 0
         "swe-2-flash-medium",
         "unknown"
       ],
-      "outputTokens": 9278,
+      "outputTokens": 9300,
       "period": "2026-01-02",
-      "totalCost": 1.4528647,
-      "totalTokens": 670728
+      "totalCost": 1.4543197000000003,
+      "totalTokens": 670970
     },
     {
       "agent": "all",
@@ -1788,10 +1787,10 @@ exit: 0
   "totals": {
     "cacheCreationTokens": 18275,
     "cacheReadTokens": 1324000,
-    "inputTokens": 1269597,
-    "outputTokens": 55972,
-    "totalCost": 4.794678375,
-    "totalTokens": 2677318,
+    "inputTokens": 1269817,
+    "outputTokens": 55994,
+    "totalCost": 4.796133375,
+    "totalTokens": 2677560,
     "unpricedModels": [
       "GLM-5.3",
       "[openclaw] openclaw-mystery-1",

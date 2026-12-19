@@ -25,7 +25,7 @@
     # NOTE(2026-12-03): Keep repo-hooks on its own nixpkgs. Its hk then matches the build on ryoppippi.cachix.org instead of compiling locally.
     repo-hooks.url = "github:x-ryoppippi/repo-hooks.nix";
     litellm = {
-      url = "file+https://raw.githubusercontent.com/BerriAI/litellm/2da3c3d5aa4bc9c90796bc216f747addd424ec6d/model_prices_and_context_window.json";
+      url = "file+https://raw.githubusercontent.com/BerriAI/litellm/7eafe81d02926a078e9044269a1c11d48431fc41/model_prices_and_context_window.json";
       flake = false;
     };
     models-dev = {

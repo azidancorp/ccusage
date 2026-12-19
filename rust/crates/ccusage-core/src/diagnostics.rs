@@ -428,10 +428,12 @@ pub struct DiagnosticsSnapshot {
     skipped_stale: bool,
 }
 
+type UnitSnapshot = (PathBuf, bool, Vec<(Option<String>, IdentitySnapshot)>);
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct KindSnapshot {
     kind: usize,
-    units: Vec<(PathBuf, bool, Vec<(Option<String>, IdentitySnapshot)>)>,
+    units: Vec<UnitSnapshot>,
     samples: Vec<SkipSnapshot>,
 }
 

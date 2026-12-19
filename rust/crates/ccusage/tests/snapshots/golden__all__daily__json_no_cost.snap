@@ -1,6 +1,5 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 331
 description: COLUMNS=200 ccusage daily --offline --json --no-cost
 ---
 exit: 0
@@ -37,7 +36,7 @@ exit: 0
       "agent": "all",
       "cacheCreationTokens": 1264,
       "cacheReadTokens": 1123,
-      "inputTokens": 8583,
+      "inputTokens": 7583,
       "metadata": {
         "agents": [
           "amp",
@@ -82,9 +81,9 @@ exit: 0
         {
           "cacheCreationTokens": 0,
           "cacheReadTokens": 0,
-          "inputTokens": 2010,
+          "inputTokens": 1010,
           "modelName": "[pi] gpt-5",
-          "outputTokens": 201
+          "outputTokens": 101
         },
         {
           "cacheCreationTokens": 0,
@@ -185,9 +184,9 @@ exit: 0
         "swe-2-1-high",
         "unknown"
       ],
-      "outputTokens": 1810,
+      "outputTokens": 1710,
       "period": "2025-12-27",
-      "totalTokens": 12810
+      "totalTokens": 11710
     },
     {
       "agent": "all",
@@ -1272,7 +1271,7 @@ exit: 0
       "agent": "all",
       "cacheCreationTokens": 1700,
       "cacheReadTokens": 529180,
-      "inputTokens": 127538,
+      "inputTokens": 127758,
       "metadata": {
         "agents": [
           "amp",
@@ -1380,9 +1379,23 @@ exit: 0
         {
           "cacheCreationTokens": 0,
           "cacheReadTokens": 0,
+          "inputTokens": 110,
+          "modelName": "[pi] claude-haiku-4-5-20251001",
+          "outputTokens": 17
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
           "inputTokens": 500,
           "modelName": "anthropic/claude-sonnet-4",
           "outputTokens": 100
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "inputTokens": 2060,
+          "modelName": "[pi] claude-opus-4-20250514",
+          "outputTokens": 506
         },
         {
           "cacheCreationTokens": 50,
@@ -1479,13 +1492,6 @@ exit: 0
           "cacheCreationTokens": 0,
           "cacheReadTokens": 0,
           "inputTokens": 40,
-          "modelName": "[pi] claude-haiku-4-5-20251001",
-          "outputTokens": 10
-        },
-        {
-          "cacheCreationTokens": 0,
-          "cacheReadTokens": 0,
-          "inputTokens": 40,
           "modelName": "gemini-3.6-flash-high",
           "outputTokens": 8
         },
@@ -1535,13 +1541,6 @@ exit: 0
           "missingPricing": true,
           "modelName": "[openclaw] unknown",
           "outputTokens": 40
-        },
-        {
-          "cacheCreationTokens": 0,
-          "cacheReadTokens": 0,
-          "inputTokens": 2000,
-          "modelName": "[pi] claude-opus-4-20250514",
-          "outputTokens": 500
         }
       ],
       "modelsUsed": [
@@ -1580,9 +1579,9 @@ exit: 0
         "swe-2-flash-medium",
         "unknown"
       ],
-      "outputTokens": 9278,
+      "outputTokens": 9300,
       "period": "2026-01-02",
-      "totalTokens": 670728
+      "totalTokens": 670970
     },
     {
       "agent": "all",
@@ -1614,9 +1613,9 @@ exit: 0
   "totals": {
     "cacheCreationTokens": 18315,
     "cacheReadTokens": 1324030,
-    "inputTokens": 1270607,
-    "outputTokens": 56092,
-    "totalTokens": 2678518,
+    "inputTokens": 1269827,
+    "outputTokens": 56014,
+    "totalTokens": 2677660,
     "unpricedModels": [
       "GLM-5.3",
       "[openclaw] openclaw-mystery-1",

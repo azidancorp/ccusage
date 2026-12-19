@@ -46,7 +46,7 @@ fn run_child(fixture: &Fixture, cache: &Path, out: &Path) {
 }
 
 fn cache_file(cache: &Path) -> std::path::PathBuf {
-    cache.join("ccusage/usage-rust/claude-file-events-v1.json")
+    cache.join("ccusage/usage-rust/claude-file-events-v2.json")
 }
 
 fn mutate_first_cached_input(cache: &Path) -> Vec<u8> {

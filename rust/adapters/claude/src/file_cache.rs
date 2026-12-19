@@ -23,8 +23,8 @@ use crate::{
 };
 
 /// Bump when parsing, response-key construction, or the stored shape changes.
-const CACHE_VERSION: u32 = 1;
-const CACHE_FILE: &str = "claude-file-events-v1.json";
+const CACHE_VERSION: u32 = 2;
+const CACHE_FILE: &str = "claude-file-events-v2.json";
 const MAX_VARIANTS_PER_FILE: usize = 4;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -312,16 +312,6 @@ fn record_lookup(key: &str, hit: bool) {
             entry.1 += 1;
         }
     }
-}
-
-#[cfg(test)]
-pub(super) fn test_stats(path: &Path) -> (usize, usize) {
-    TEST_STATS
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .ok()
-        .and_then(|stats| stats.get(&path_key(path)).copied())
-        .unwrap_or((0, 0))
 }
 
 #[derive(Serialize, Deserialize)]

@@ -1,6 +1,5 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 331
 description: COLUMNS=200 ccusage weekly --offline --json --mode calculate
 ---
 exit: 0
@@ -9,10 +8,10 @@ exit: 0
   "totals": {
     "cacheCreationTokens": 18275,
     "cacheReadTokens": 1324000,
-    "inputTokens": 1269597,
-    "outputTokens": 55972,
-    "totalCost": 4.794678375000003,
-    "totalTokens": 2677318,
+    "inputTokens": 1269817,
+    "outputTokens": 55994,
+    "totalCost": 4.796133375000003,
+    "totalTokens": 2677560,
     "unpricedModels": [
       "GLM-5.3",
       "[openclaw] openclaw-mystery-1",
@@ -252,7 +251,7 @@ exit: 0
       "agent": "all",
       "cacheCreationTokens": 17051,
       "cacheReadTokens": 1320907,
-      "inputTokens": 1261013,
+      "inputTokens": 1261233,
       "metadata": {
         "agents": [
           "amp",
@@ -341,10 +340,10 @@ exit: 0
         {
           "cacheCreationTokens": 0,
           "cacheReadTokens": 1000,
-          "cost": 0.08505,
-          "inputTokens": 2370,
+          "cost": 0.0864,
+          "inputTokens": 2430,
           "modelName": "[pi] claude-opus-4-20250514",
-          "outputTokens": 640
+          "outputTokens": 646
         },
         {
           "cacheCreationTokens": 1670,
@@ -413,10 +412,10 @@ exit: 0
         {
           "cacheCreationTokens": 601,
           "cacheReadTokens": 21006,
-          "cost": 0.01172185,
-          "inputTokens": 2790,
+          "cost": 0.011826850000000002,
+          "inputTokens": 2860,
           "modelName": "[pi] claude-haiku-4-5-20251001",
-          "outputTokens": 1216
+          "outputTokens": 1223
         },
         {
           "cacheCreationTokens": 1200,
@@ -1043,10 +1042,10 @@ exit: 0
         "unknown",
         "zcode-mystery-1"
       ],
-      "outputTokens": 53775,
+      "outputTokens": 53797,
       "period": "2025-12-29",
-      "totalCost": 4.742257125000003,
-      "totalTokens": 2662190
+      "totalCost": 4.743712125000003,
+      "totalTokens": 2662432
     },
     {
       "agent": "all",

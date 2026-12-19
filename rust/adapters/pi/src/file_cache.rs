@@ -9,11 +9,12 @@ use ccusage_core::DiagnosticsSnapshot;
 use serde::{Deserialize, Serialize};
 
 use crate::parser::{
-    ParentSession, PiCanonicalSession, PiCanonicalUsage, PiReplayUsagePath, PiSessionHeader,
+    ParentSession, PiCanonicalSession, PiCanonicalUsage, PiEntryLinks, PiSessionHeader,
+    UsageCarrier,
 };
 
-const CACHE_VERSION: u32 = 2;
-const CACHE_FILE: &str = "pi-file-events-v2.json";
+const CACHE_VERSION: u32 = 3;
+const CACHE_FILE: &str = "pi-file-events-v3.json";
 const MAX_VARIANTS_PER_FILE: usize = 8;
 
 pub(crate) struct CachedRead {
@@ -285,10 +286,10 @@ struct StoredRead {
     header: Option<StoredHeader>,
     #[serde(rename = "u", default)]
     usage: Vec<StoredUsage>,
-    #[serde(rename = "i")]
-    inherited_usage: usize,
-    #[serde(rename = "p", default)]
-    replay_usage_path: StoredReplayUsagePath,
+    #[serde(rename = "b", default)]
+    inherited_usage_boundary: usize,
+    #[serde(rename = "l", default)]
+    entry_links: StoredEntryLinks,
     #[serde(rename = "d", default)]
     diagnostics: DiagnosticsSnapshot,
 }
@@ -315,36 +316,50 @@ enum StoredParentSession {
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
-enum StoredReplayUsagePath {
+enum StoredEntryLinks {
     #[default]
-    Linear,
-    Active(Vec<usize>),
+    Absent,
+    Linked(HashMap<String, Option<String>>),
     Invalid,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
+enum StoredUsageCarrier {
+    Assistant,
+    ToolResult,
+    ModelUsage,
+    UsageEntry,
+    Compaction,
+    BranchSummary,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 struct StoredUsage {
-    t: i64,
-    tt: String,
+    t: Option<i64>,
+    tt: Option<String>,
+    l: u32,
     m: Option<String>,
-    u: [u64; 6],
+    u: [u64; 5],
     c: Option<u64>,
+    f: Option<u64>,
     id: Option<String>,
+    rid: Option<String>,
     mt: u64,
+    k: StoredUsageCarrier,
 }
 
 impl StoredRead {
     fn from_read(read: &CachedRead) -> Self {
         Self {
             header: read.session.header.as_ref().map(StoredHeader::from_header),
-            inherited_usage: read.session.inherited_usage,
             usage: read
                 .session
                 .usage
                 .iter()
                 .map(StoredUsage::from_usage)
                 .collect(),
-            replay_usage_path: StoredReplayUsagePath::from_path(&read.session.replay_usage_path),
+            inherited_usage_boundary: read.session.inherited_usage_boundary,
+            entry_links: StoredEntryLinks::from_links(&read.session.entry_links),
             diagnostics: read.diagnostics.clone(),
         }
     }
@@ -353,9 +368,9 @@ impl StoredRead {
         CachedRead {
             session: PiCanonicalSession {
                 header: self.header.as_ref().map(StoredHeader::to_header),
-                inherited_usage: self.inherited_usage,
                 usage: self.usage.iter().map(StoredUsage::to_usage).collect(),
-                replay_usage_path: self.replay_usage_path.to_path(),
+                inherited_usage_boundary: self.inherited_usage_boundary,
+                entry_links: self.entry_links.to_links(),
             },
             diagnostics: self.diagnostics.clone(),
         }
@@ -402,20 +417,44 @@ impl StoredParentSession {
     }
 }
 
-impl StoredReplayUsagePath {
-    fn from_path(path: &PiReplayUsagePath) -> Self {
-        match path {
-            PiReplayUsagePath::Linear => Self::Linear,
-            PiReplayUsagePath::Active(indices) => Self::Active(indices.clone()),
-            PiReplayUsagePath::Invalid => Self::Invalid,
+impl StoredEntryLinks {
+    fn from_links(links: &PiEntryLinks) -> Self {
+        match links {
+            PiEntryLinks::Absent => Self::Absent,
+            PiEntryLinks::Linked(parents) => Self::Linked(parents.clone()),
+            PiEntryLinks::Invalid => Self::Invalid,
         }
     }
 
-    fn to_path(&self) -> PiReplayUsagePath {
+    fn to_links(&self) -> PiEntryLinks {
         match self {
-            Self::Linear => PiReplayUsagePath::Linear,
-            Self::Active(indices) => PiReplayUsagePath::Active(indices.clone()),
-            Self::Invalid => PiReplayUsagePath::Invalid,
+            Self::Absent => PiEntryLinks::Absent,
+            Self::Linked(parents) => PiEntryLinks::Linked(parents.clone()),
+            Self::Invalid => PiEntryLinks::Invalid,
+        }
+    }
+}
+
+impl StoredUsageCarrier {
+    fn from_carrier(carrier: UsageCarrier) -> Self {
+        match carrier {
+            UsageCarrier::Assistant => Self::Assistant,
+            UsageCarrier::ToolResult => Self::ToolResult,
+            UsageCarrier::ModelUsage => Self::ModelUsage,
+            UsageCarrier::UsageEntry => Self::UsageEntry,
+            UsageCarrier::Compaction => Self::Compaction,
+            UsageCarrier::BranchSummary => Self::BranchSummary,
+        }
+    }
+
+    fn to_carrier(&self) -> UsageCarrier {
+        match self {
+            Self::Assistant => UsageCarrier::Assistant,
+            Self::ToolResult => UsageCarrier::ToolResult,
+            Self::ModelUsage => UsageCarrier::ModelUsage,
+            Self::UsageEntry => UsageCarrier::UsageEntry,
+            Self::Compaction => UsageCarrier::Compaction,
+            Self::BranchSummary => UsageCarrier::BranchSummary,
         }
     }
 }
@@ -423,8 +462,9 @@ impl StoredReplayUsagePath {
 impl StoredUsage {
     fn from_usage(usage: &PiCanonicalUsage) -> Self {
         Self {
-            t: usage.timestamp.as_millis(),
+            t: usage.timestamp.map(crate::TimestampMs::as_millis),
             tt: usage.timestamp_text.clone(),
+            l: usage.line_number,
             m: usage.raw_model.clone(),
             u: [
                 usage.input_tokens,
@@ -432,27 +472,32 @@ impl StoredUsage {
                 usage.cache_creation_input_tokens,
                 usage.cache_read_input_tokens,
                 usage.total_tokens,
-                usage.extra_total_tokens,
             ],
             c: usage.display_cost.map(f64::to_bits),
+            f: usage.filled_cost.map(f64::to_bits),
             id: usage.entry_id.clone(),
+            rid: usage.replaces_entry_id.clone(),
             mt: usage.message_timestamp,
+            k: StoredUsageCarrier::from_carrier(usage.carrier),
         }
     }
 
     fn to_usage(&self) -> PiCanonicalUsage {
         PiCanonicalUsage {
-            timestamp: crate::TimestampMs::from_millis(self.t),
+            timestamp: self.t.map(crate::TimestampMs::from_millis),
             timestamp_text: self.tt.clone(),
+            line_number: self.l,
             raw_model: self.m.clone(),
             input_tokens: self.u[0],
             output_tokens: self.u[1],
             cache_creation_input_tokens: self.u[2],
             cache_read_input_tokens: self.u[3],
             total_tokens: self.u[4],
-            extra_total_tokens: self.u[5],
             display_cost: self.c.map(f64::from_bits),
+            filled_cost: self.f.map(f64::from_bits),
             entry_id: self.id.clone(),
+            replaces_entry_id: self.rid.clone(),
+            carrier: self.k.to_carrier(),
             message_timestamp: self.mt,
         }
     }

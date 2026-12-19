@@ -8,12 +8,11 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-use jiff::tz::TimeZone as JiffTimeZone;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use ccusage_core::{
     LoadedEntry, ModelBreakdown, Result, TimestampMs, TokenUsageRaw, UsageSummary,
-    cli::{AgentReportKind, SharedArgs},
+    cli::{AgentReportKind, ReportTimezone, SharedArgs},
 };
 
 const SOURCE_VALUE_CACHE_VERSION: u32 = 1;
@@ -310,7 +309,7 @@ fn stable_shared_options(shared: &SharedArgs) -> String {
         .as_ref()
         .map(|tz| tz.name().to_owned())
         .unwrap_or_else(|| {
-            JiffTimeZone::system()
+            ReportTimezone::system_zone()
                 .iana_name()
                 .unwrap_or("system-unknown")
                 .to_string()
@@ -552,7 +551,7 @@ mod tests {
     #[test]
     fn stable_options_include_effective_system_timezone() {
         let shared = SharedArgs::default();
-        let system = jiff::tz::TimeZone::system();
+        let system = ccusage_core::cli::ReportTimezone::system_zone();
         let system_timezone = system.iana_name().unwrap_or("system-unknown");
 
         let options = super::stable_shared_options(&shared);
@@ -710,7 +709,10 @@ pub type LinkedEntry = (LoadedEntry, Option<std::sync::Arc<str>>);
 /// option; the stored signature covers `files`, `extra_values`, the running
 /// executable (embedded pricing) and, online, the fetched pricing files.
 /// The load's diagnostics are stored with the entries and replayed on a hit.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the cache boundary needs the source, report shape, inputs, diagnostics, and loader separately"
+)]
 pub fn load_linked_entries_with_cache(
     agent: &str,
     kind: AgentReportKind,

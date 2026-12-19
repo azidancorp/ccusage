@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 const CHILD_OUT: &str = "PI_CACHE_CHILD_OUT";
 const DISABLE_CACHE: &str = "PI_CACHE_DISABLE";
-const CACHE_FILE: &str = "ccusage/usage-rust/pi-file-events-v2.json";
+const CACHE_FILE: &str = "ccusage/usage-rust/pi-file-events-v3.json";
 
 fn session_line(id: &str, timestamp: &str, parent: Option<&Path>) -> String {
     let mut line = json!({
@@ -64,6 +64,156 @@ fn linked_usage_line(id: &str, parent_id: Option<&str>, timestamp: &str, input: 
     });
     line["parentId"] = parent_id.map_or(Value::Null, |parent_id| json!(parent_id));
     line.to_string()
+}
+
+fn linked_usage_line_with_cost(
+    id: &str,
+    parent_id: Option<&str>,
+    timestamp: &str,
+    input: u64,
+    display_cost: f64,
+) -> String {
+    let mut line = json!({
+        "type": "message",
+        "id": id,
+        "timestamp": timestamp,
+        "message": {
+            "role": "assistant",
+            "model": "gpt-5",
+            "usage": {
+                "input": input,
+                "output": 10,
+                "cacheRead": 20,
+                "cacheWrite": 3,
+                "totalTokens": input + 33,
+                "cost": {"total": display_cost},
+            },
+        },
+    });
+    line["parentId"] = parent_id.map_or(Value::Null, |parent_id| json!(parent_id));
+    line.to_string()
+}
+
+fn user_line(id: &str, parent_id: Option<&str>, timestamp: &str) -> String {
+    let mut line = json!({
+        "type": "message",
+        "id": id,
+        "timestamp": timestamp,
+        "message": {"role": "user", "content": "hello"},
+    });
+    line["parentId"] = parent_id.map_or(Value::Null, |parent_id| json!(parent_id));
+    line.to_string()
+}
+
+fn model_usage_line(
+    id: &str,
+    parent_id: &str,
+    timestamp: &str,
+    input: u64,
+    display_cost: f64,
+) -> String {
+    json!({
+        "type": "model_usage",
+        "id": id,
+        "parentId": parent_id,
+        "timestamp": timestamp,
+        "purpose": "title",
+        "role": "tiny",
+        "api": "openai-responses",
+        "provider": "openai",
+        "model": "gpt-5-mini",
+        "usage": {
+            "input": input,
+            "output": 5,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": input + 5,
+            "cost": {"total": display_cost},
+        },
+        "stopReason": "stop",
+    })
+    .to_string()
+}
+
+fn tool_result_usage_line(
+    id: &str,
+    parent_id: &str,
+    timestamp: &str,
+    input: u64,
+    display_cost: f64,
+) -> String {
+    json!({
+        "type": "message",
+        "id": id,
+        "parentId": parent_id,
+        "timestamp": timestamp,
+        "message": {
+            "role": "toolResult",
+            "toolCallId": "call-1",
+            "toolName": "advisor",
+            "content": [],
+            "isError": false,
+            "usage": {
+                "input": input,
+                "output": 5,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "totalTokens": input + 5,
+                "cost": {"total": display_cost},
+            },
+        },
+    })
+    .to_string()
+}
+
+fn zero_token_assistant_line(id: &str, parent_id: &str, timestamp: &str, cost: Value) -> String {
+    json!({
+        "type": "message",
+        "id": id,
+        "parentId": parent_id,
+        "timestamp": timestamp,
+        "message": {
+            "role": "assistant",
+            "model": "gpt-5",
+            "usage": {
+                "input": 0,
+                "output": 0,
+                "cacheRead": 0,
+                "cacheWrite": 0,
+                "totalTokens": 0,
+                "cost": cost,
+            },
+        },
+    })
+    .to_string()
+}
+
+fn discarded_turn_usage_lines(turn: &str, id: &str) -> [String; 2] {
+    let turn: Value = serde_json::from_str(turn).unwrap();
+    let parent_id = turn["parentId"].clone();
+    let replacement = json!({
+        "type": "model_usage",
+        "id": id,
+        "parentId": parent_id,
+        "timestamp": turn["timestamp"],
+        "activeLeafId": parent_id,
+        "purpose": "discarded-turn",
+        "api": "openai-responses",
+        "provider": "openai",
+        "model": turn["message"]["model"],
+        "usage": turn["message"]["usage"],
+        "stopReason": "stop",
+    });
+    let marker = json!({
+        "type": "branch_summary",
+        "id": format!("{id}-marker"),
+        "parentId": parent_id,
+        "timestamp": "2026-01-01T12:00:00.000Z",
+        "fromId": parent_id,
+        "summary": "",
+        "details": {"kind": "discarded-entry-branch", "discardedEntryId": turn["id"]},
+    });
+    [replacement.to_string(), marker.to_string()]
 }
 
 fn shared() -> SharedArgs {
@@ -126,6 +276,19 @@ fn run_child_with_cache(cache: &Path, sessions: &Path, out: &Path, enable_cache:
 
 fn cache_file(cache: &Path) -> std::path::PathBuf {
     cache.join(CACHE_FILE)
+}
+
+fn cached_usage_records(cache: &Path) -> Vec<Value> {
+    let cache_json: Value =
+        serde_json::from_slice(&std::fs::read(cache_file(cache)).unwrap()).unwrap();
+    cache_json["files"]
+        .as_object()
+        .expect("cache files object")
+        .values()
+        .flat_map(|entries| entries.as_array().expect("cache file entries"))
+        .flat_map(|entry| entry["read"]["u"].as_array().expect("cached usage records"))
+        .cloned()
+        .collect()
 }
 
 fn mutate_target_cached_input(cache: &Path) -> Vec<u8> {
@@ -208,15 +371,60 @@ fn persistent_cache_preserves_output_diagnostics_replay_and_invalidation() {
                 "2026-01-02T12:00:00.000Z",
                 Some(&linked_parent),
             ),
-            linked_usage_line("copy-a", None, "2026-01-02T10:00:00.000Z", 1000),
-            linked_usage_line("copy-y", Some("copy-a"), "2026-01-02T11:00:00.000Z", 2000),
-            linked_usage_line("copy-z", Some("copy-y"), "2026-01-02T12:00:00.000Z", 2500),
-            linked_usage_line(
-                "child-only",
-                Some("copy-z"),
-                "2026-01-02T13:00:00.000Z",
-                3000,
+            linked_usage_line("a", None, "2026-01-02T10:00:00.000Z", 1000),
+            linked_usage_line("y", Some("a"), "2026-01-02T11:00:00.000Z", 2000),
+            linked_usage_line("z", Some("y"), "2026-01-02T12:00:00.000Z", 2500),
+            linked_usage_line("child-only", Some("z"), "2026-01-02T13:00:00.000Z", 3000),
+        ]
+        .join("\n"),
+    );
+    let cache_user = user_line("cu1", None, "2026-01-01T10:00:01.000Z");
+    let cache_first =
+        linked_usage_line_with_cost("ca1", Some("cu1"), "2026-01-01T10:00:05.000Z", 4100, 0.2);
+    let cache_discarded =
+        linked_usage_line_with_cost("ct1", Some("ca1"), "2026-01-01T10:00:07.000Z", 410, 0.1);
+    let cache_model_side = model_usage_line("cm1", "cu1", "2026-01-01T10:00:08.000Z", 41, 0.05);
+    let cache_tool_side =
+        tool_result_usage_line("ctool1", "cu1", "2026-01-01T10:00:09.000Z", 42, 0.06);
+    let zero_components =
+        json!({"input": 0.15, "output": 0.0, "cacheRead": 0.0, "cacheWrite": 0.0});
+    let mut zero_filled = zero_components.clone();
+    zero_filled["total"] = json!(0.15);
+    let cache_zero_components =
+        zero_token_assistant_line("cz1", "ca1", "2026-01-01T10:00:10.000Z", zero_components);
+    let cache_zero_filled =
+        zero_token_assistant_line("cz1", "ca1", "2026-01-01T10:00:10.000Z", zero_filled);
+    let cache_parent = fixture.write_file(
+        "sessions/project-d/cache-parent.jsonl",
+        [
+            session_line("cache-parent", "2026-01-01T10:00:00.000Z", None),
+            cache_user.clone(),
+            cache_first.clone(),
+            cache_model_side.clone(),
+            cache_tool_side.clone(),
+            cache_zero_components,
+        ]
+        .into_iter()
+        .chain(discarded_turn_usage_lines(&cache_discarded, "cr1"))
+        .collect::<Vec<_>>()
+        .join("\n"),
+    );
+    fixture.write_file(
+        "sessions/project-d/cache-child.jsonl",
+        [
+            session_line(
+                "cache-child",
+                "2026-01-01T11:00:00.000Z",
+                Some(&cache_parent),
             ),
+            cache_user,
+            cache_first,
+            cache_discarded,
+            cache_model_side,
+            cache_tool_side,
+            cache_zero_filled,
+            user_line("cu2", Some("ca1"), "2026-01-01T11:00:01.000Z"),
+            linked_usage_line_with_cost("cb1", Some("cu2"), "2026-01-01T11:00:05.000Z", 777, 0.3),
         ]
         .join("\n"),
     );
@@ -255,7 +463,39 @@ fn persistent_cache_preserves_output_diagnostics_replay_and_invalidation() {
     assert!(!cold.contains("input_tokens: 600"), "{cold}");
     assert!(cold.contains("input_tokens: 3000"), "{cold}");
     assert!(!cold.contains("input_tokens: 7500"), "{cold}");
+    assert!(cold.contains("input_tokens: 4593"), "{cold}");
+    assert!(cold.contains("input_tokens: 777"), "{cold}");
+    assert!(!cold.contains("input_tokens: 5370"), "{cold}");
     assert!(cold.contains("invalid timestamp"), "{cold}");
+    let cached_records = cached_usage_records(&cache);
+    assert!(
+        cached_records
+            .iter()
+            .any(|record| record["k"] == "ModelUsage"),
+        "model_usage carrier was not cached"
+    );
+    assert!(
+        cached_records
+            .iter()
+            .any(|record| record["k"] == "ToolResult"),
+        "toolResult carrier was not cached"
+    );
+    assert!(
+        cached_records.iter().any(|record| record["rid"] == "ct1"),
+        "discarded-turn replacement id was not cached"
+    );
+    assert!(
+        cached_records
+            .iter()
+            .any(|record| record["f"] == json!(0.15_f64.to_bits())),
+        "filled missing cost total was not cached"
+    );
+    assert!(
+        cached_records
+            .iter()
+            .any(|record| record["l"] == 2 && record["u"][0] == 1),
+        "invalid-timestamp usage line number was not cached"
+    );
 
     let original_cache = mutate_target_cached_input(&cache);
     run_child(&cache, &sessions, &warm_out);

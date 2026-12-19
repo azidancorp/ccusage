@@ -8,6 +8,26 @@ need separate entries.
 
 ## Audit Baseline
 
+- 2026-12-19: merged `upstream/main` `ff043f2b` (50 commits since
+  `ad7c3f70`) into `personal`.
+  - Adopted core preservation of non-numeric 8-char model suffixes plus
+    Claude's suppression of zeroed compaction-copy cache writes, overflow
+    rejection for message-iteration splits, and Agent SDK `forkSession` copy
+    filtering.
+  - Adopted Pi/omp carrier-aware usage accounting (#2728): cache-warming,
+    extension, tool-result, compaction, branch-summary, and `model_usage`
+    records count, and entry-link replay matches discarded-turn replacements
+    and omp's filled cost totals. Re-applied the personal canonical-cache
+    split over the upstream parser rewrite; the turn-timestamp identity and
+    `.omp` discovery divergences below still apply.
+  - Adopted tiered Gemini 4 Hydrogen base-rate pricing, Orca/T3 Code
+    Antigravity discovery, and reading `~/.config/antigravity` beside the XDG
+    root.
+  - Preserved the compact personal unified-table layout while regenerating
+    golden snapshots. The Pi snapshot number changes trace to #2728; fixture
+    model-name changes trace to upstream's Kimi/Qwen fixture updates.
+  - Cache formats `claude-file-events-v2.json` and
+    `pi-file-events-v3.json` supersede the previous versions.
 - 2026-12-13: fast-forwarded local `main` from `5a60e73d` to `upstream/main`
   `ad7c3f70` (169 commits through v20.1.3) and merged it into `personal`.
   - Adopted recorded Codex `tierBreakdowns` (#2624). The reported tier
@@ -227,7 +247,7 @@ fallback), `paths.rs` (no configured tier).
 
 Origins: `bdd51021` and `0b90dd79`.
 
-Status 2026-12-13:
+Status 2026-12-19:
 
 - Usage caches are opt-in: `ccusage_core::usage_cache::enable()` is called by
   the `ccusage` binary, so library tests never touch the user's cache. CLI
@@ -244,7 +264,7 @@ Status 2026-12-13:
   long-context, or time-dependent-pricing shape changes do.
 - Claude: `rust/adapters/claude/src/file_cache.rs` caches canonical
   pre-dedupe, pre-window, pre-timezone, and pre-pricing transcript records
-  plus diagnostics in `claude-file-events-v1.json`. Unchanged transcripts are
+  plus diagnostics in `claude-file-events-v2.json`. Unchanged transcripts are
   reused while global dedupe, filtering, pricing, and aggregation still run
   every time. Appended or changed transcripts are reparsed completely;
   newline-safe parser checkpoints remain future work.
@@ -267,9 +287,10 @@ Status 2026-12-13:
   are all recomputed on every hit. Changed or appended wire files are
   reparsed completely.
 - Pi: `rust/adapters/pi/src/file_cache.rs` caches canonical pre-pricing
-  session headers, usage facts, exact timestamp text, entry-link-derived
-  replay paths, inherited usage counts, source-cost bits, and diagnostics
-  in `pi-file-events-v2.json`.
+  session headers, usage facts with their carrier and line number, exact
+  timestamp text, entry and replacement IDs, entry links, inherited usage
+  boundaries, display/filled cost bits, and diagnostics in
+  `pi-file-events-v3.json`.
   Variants include the exact store root, store name, and discovery-path
   spelling. Cross-file replay planning, dedupe, mode/source-cost selection,
   pricing, timezone materialization, filtering, sorting, and aggregation still
@@ -494,7 +515,10 @@ Origins: this branch, 2026-09-20, found while calibrating StepFun credits.
 - `parser::entry_id` keys the pi dedupe identity on `message.timestamp` (the
   turn's own epoch-ms stamp, carried as `LoadedEntry.message_id`) in preference
   to the record stamp, falling back to the record stamp when a session predates
-  the field.
+  the field. When a turn timestamp exists, `source_entry_id` is deliberately
+  ignored for dedupe; it is only part of the key for records without one. Side
+  records such as `model_usage` are not assistant messages and keep upstream's
+  entry-ID identity.
 - Why: omp can write one assistant response to the session file twice, ~19ms
   apart, with two record ids and two record timestamps but one turn timestamp
   and one set of token counts. The record-timestamp identity treats the copy as
@@ -504,7 +528,11 @@ Origins: this branch, 2026-09-20, found while calibrating StepFun credits.
   reported output by 64,000 tokens - 45% of that day's output.
 - Safety check before adopting: across all 7,869 assistant usage records in this
   machine's omp sessions, exactly one pair collapses under the new identity -
-  the known duplicate - and no record lacks `message.timestamp`.
+  the known duplicate - and no record lacks `message.timestamp`. Re-verified
+  read-only on 2026-12-19 over 453 real Pi/omp session files (23,963 assistant
+  records and 842 `model_usage` records): still exactly one collapsing pair,
+  the known 2026-09-20 duplicate, and every `model_usage` record lacks a turn
+  timestamp and therefore keeps entry-ID identity.
 - Tests: `parser::tests::collapses_one_response_written_twice`,
   `keeps_distinct_turns_that_report_identical_usage`, and
   `falls_back_to_record_timestamp_without_a_turn_timestamp` (restored

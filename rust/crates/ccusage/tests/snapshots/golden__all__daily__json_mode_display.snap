@@ -1,6 +1,5 @@
 ---
 source: crates/ccusage/tests/golden/mod.rs
-assertion_line: 331
 description: COLUMNS=200 ccusage daily --offline --json --mode display
 ---
 exit: 0
@@ -1367,7 +1366,7 @@ exit: 0
       "agent": "all",
       "cacheCreationTokens": 1700,
       "cacheReadTokens": 529180,
-      "inputTokens": 127538,
+      "inputTokens": 127758,
       "metadata": {
         "agents": [
           "amp",
@@ -1433,6 +1432,22 @@ exit: 0
           "inputTokens": 70,
           "modelName": "unknown",
           "outputTokens": 30
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.004,
+          "inputTokens": 110,
+          "modelName": "[pi] claude-haiku-4-5-20251001",
+          "outputTokens": 17
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheReadTokens": 0,
+          "cost": 0.003,
+          "inputTokens": 2060,
+          "modelName": "[pi] claude-opus-4-20250514",
+          "outputTokens": 506
         },
         {
           "cacheCreationTokens": 990,
@@ -1645,22 +1660,6 @@ exit: 0
         {
           "cacheCreationTokens": 0,
           "cacheReadTokens": 0,
-          "cost": 0.0,
-          "inputTokens": 40,
-          "modelName": "[pi] claude-haiku-4-5-20251001",
-          "outputTokens": 10
-        },
-        {
-          "cacheCreationTokens": 0,
-          "cacheReadTokens": 0,
-          "cost": 0.0,
-          "inputTokens": 2000,
-          "modelName": "[pi] claude-opus-4-20250514",
-          "outputTokens": 500
-        },
-        {
-          "cacheCreationTokens": 0,
-          "cacheReadTokens": 0,
           "cost": -1.25,
           "inputTokens": 750,
           "modelName": "[pi] claude-sonnet-4-20250514",
@@ -1703,10 +1702,10 @@ exit: 0
         "swe-2-flash-medium",
         "unknown"
       ],
-      "outputTokens": 9278,
+      "outputTokens": 9300,
       "period": "2026-01-02",
-      "totalCost": 1.2309999999999999,
-      "totalTokens": 670728
+      "totalCost": 1.241,
+      "totalTokens": 670970
     },
     {
       "agent": "all",
@@ -1740,10 +1739,10 @@ exit: 0
   "totals": {
     "cacheCreationTokens": 18315,
     "cacheReadTokens": 1324030,
-    "inputTokens": 1269607,
-    "outputTokens": 55992,
-    "totalCost": 23.3433,
-    "totalTokens": 2677418
+    "inputTokens": 1269827,
+    "outputTokens": 56014,
+    "totalCost": 23.353299999999997,
+    "totalTokens": 2677660
   }
 }
 
