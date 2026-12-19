@@ -299,7 +299,7 @@ pub(crate) fn read_usage_file<E>(
                 })
                 .collect::<Vec<_>>();
             entries.push(build(parent));
-            entries.extend(advisors.into_iter().map(|advisor| build(advisor)));
+            entries.extend(advisors.into_iter().map(&mut build));
         },
     )
 }

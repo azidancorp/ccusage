@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::{path::Path, process::Command};
 
 use ccusage_adapter_common::source::{
@@ -320,11 +322,11 @@ fn mutate_target_cached_input(cache: &Path) -> Vec<u8> {
 
 #[test]
 fn cache_child_stage() {
-    let Some(out) = std::env::var_os(CHILD_OUT) else {
+    let Some(out) = Environment::current().var_os(CHILD_OUT) else {
         return;
     };
     ccusage_test_support::install_pricing_snapshots();
-    if std::env::var_os(DISABLE_CACHE).is_none() {
+    if Environment::current().var_os(DISABLE_CACHE).is_none() {
         ccusage_core::usage_cache::enable();
     }
     std::fs::write(out, load(&child_shared())).unwrap();

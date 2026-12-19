@@ -344,6 +344,10 @@ fn data_version(connection: &sqlite::Connection) -> Option<i64> {
 // NOTE(2026-11-21): Newer OpenCode rows carry larger payloads, and adjacent rows carry similar ones. One batch per worker per round keeps workers even and holds only one round of outcomes.
 const PENDING_BATCH_ROWS: usize = 256;
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the round applies through several distinct output sinks that share no state"
+)]
 fn apply_round(
     lanes: &[Lane],
     round: &[PendingRow],

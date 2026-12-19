@@ -46,7 +46,7 @@ fn file_state(path: &Path) -> Option<FileState> {
     let since_epoch = modified.duration_since(std::time::UNIX_EPOCH).ok()?;
     Some(FileState {
         size: metadata.len(),
-        modified_secs: since_epoch.as_secs() as i64,
+        modified_secs: since_epoch.as_secs().cast_signed(),
         modified_nanos: since_epoch.subsec_nanos(),
     })
 }
@@ -248,8 +248,8 @@ fn hex_decode(text: &str) -> Option<Vec<u8>> {
     };
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.chunks_exact(2) {
-        out.push((value(pair[0])? << 4) | value(pair[1])?);
+    for [hi, lo] in bytes.as_chunks::<2>().0 {
+        out.push((value(*hi)? << 4) | value(*lo)?);
     }
     Some(out)
 }

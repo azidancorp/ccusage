@@ -508,6 +508,10 @@ mod tests {
         )
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the fixture helper mirrors the node and usage columns one-to-one"
+    )]
     fn insert_assistant(
         db: &sqlite::Connection,
         row_id: i64,

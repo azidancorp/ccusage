@@ -16,7 +16,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ccusage_adapter_common::cache::{file_state, usage_cache_path};
+use ccusage_adapter_common::cache::{pricing_inputs, usage_cache_path};
 use ccusage_core::{
     CacheCreationRaw, LoadedEntry, SkipKind, Speed, TimestampMs, TokenUsageRaw,
     cli::{IsoDate, SharedArgs, environment::Environment},
@@ -72,9 +72,7 @@ impl IncrementalCache {
     }
 
     pub(crate) fn get(&self, meta: &SessionMessageMeta) -> Option<RowOutcome> {
-        if meta.updated.is_none() {
-            return None;
-        }
+        meta.updated?;
         let key = self.key(meta);
         let row = self.rows.get(&key)?;
         (row.fingerprint == fingerprint(meta)).then(|| row.outcome.to_outcome())
@@ -141,7 +139,7 @@ struct CachedRow {
 enum CachedOutcome {
     Entry {
         compaction: bool,
-        entry: CachedEntry,
+        entry: Box<CachedEntry>,
         link: NativeLink,
     },
     Skipped,
@@ -157,7 +155,7 @@ impl CachedOutcome {
         match outcome {
             RowOutcome::Entry(kind, entry, link) => Self::Entry {
                 compaction: *kind == SessionMessageKind::Compaction,
-                entry: CachedEntry::from_entry(entry),
+                entry: Box::new(CachedEntry::from_entry(entry)),
                 link: link.clone(),
             },
             RowOutcome::Skipped => Self::Skipped,
@@ -182,7 +180,7 @@ impl CachedOutcome {
                 } else {
                     SessionMessageKind::Assistant
                 },
-                Box::new(entry.clone().into_entry()),
+                Box::new(entry.as_ref().clone().into_entry()),
                 link.clone(),
             ),
             Self::Skipped => RowOutcome::Skipped,
@@ -242,12 +240,12 @@ fn database_namespace(path: &Path) -> Option<String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        return Some(format!(
+        Some(format!(
             "{}|{}|{}",
             path.display(),
             metadata.dev(),
             metadata.ino()
-        ));
+        ))
     }
     #[cfg(not(unix))]
     {
@@ -281,39 +279,6 @@ fn stable_shared_options(shared: &SharedArgs) -> String {
         shared.pricing_overrides,
         shared.project,
     )
-}
-
-fn pricing_inputs(shared: &SharedArgs) -> Vec<String> {
-    let mut values = Vec::new();
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(state) = file_state(&exe)
-    {
-        values.push(format!(
-            "exe|{}|{}|{}",
-            state.size, state.modified_secs, state.modified_nanos
-        ));
-    }
-    if !shared.offline
-        && let Some(pricing_dir) = usage_cache_path("pricing-marker")
-            .as_deref()
-            .and_then(Path::parent)
-            .and_then(Path::parent)
-            .map(|dir| dir.join("pricing"))
-        && let Ok(entries) = fs::read_dir(pricing_dir)
-    {
-        for entry in entries.flatten() {
-            if let Some(state) = file_state(&entry.path()) {
-                values.push(format!(
-                    "pricing|{}|{}|{}|{}",
-                    entry.path().display(),
-                    state.size,
-                    state.modified_secs,
-                    state.modified_nanos
-                ));
-            }
-        }
-    }
-    values
 }
 
 fn hash_text(value: &str) -> String {

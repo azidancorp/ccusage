@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use ccusage_adapter_claude::SOURCE;
 use ccusage_adapter_common::source::{
     LoadKind, LoadRequest, ProgressOwner, SourceOptions, UsageSource,
@@ -66,7 +68,7 @@ fn mutate_first_cached_input(cache: &Path) -> Vec<u8> {
 
 #[test]
 fn cache_child_stage() {
-    let Some(out) = std::env::var_os(CHILD_OUT) else {
+    let Some(out) = ccusage_core::cli::environment::Environment::current().var_os(CHILD_OUT) else {
         return;
     };
     ccusage_test_support::install_pricing_snapshots();

@@ -63,7 +63,10 @@ fn load_rows(
             by_directory,
             recent_shared.as_ref(),
         )?;
-        recent_rows.lock().unwrap().extend(loaded.recent);
+        recent_rows
+            .lock()
+            .expect("recent rows lock poisoned")
+            .extend(loaded.recent);
         Ok(loaded.all)
     };
     let codex_rows = |pricing: Option<&PricingMap>| {
@@ -85,7 +88,10 @@ fn load_rows(
             // Codex reloads the recent window so its replay filtering and
             // per-request pricing apply to that window too.
             let activity = convert(codex::projects::load_project_rows(recent, pricing)?);
-            recent_rows.lock().unwrap().extend(activity);
+            recent_rows
+                .lock()
+                .expect("recent rows lock poisoned")
+                .extend(activity);
         }
         Ok(convert(codex::projects::load_project_rows(
             &loader_shared,
@@ -95,7 +101,7 @@ fn load_rows(
     let loaded = loader::load_project_rows(&loader_shared, &entry_rows, &codex_rows)?;
     let mut repository_keys = BTreeMap::<String, String>::new();
     let mut rows = aggregate_projects(loaded, by_directory, &mut repository_keys);
-    let mut activity = recent_rows.into_inner().unwrap();
+    let mut activity = recent_rows.into_inner().expect("recent rows lock poisoned");
     activity.sort_by(|a, b| {
         a.agent
             .cmp(b.agent)
@@ -248,25 +254,25 @@ fn claude_project_contexts(entries: &[LoadedEntry]) -> BTreeMap<Arc<str>, Option
         let Some(cwd) = entry.cwd.as_ref() else {
             continue;
         };
-        let slug = slugs.entry(cwd.clone()).or_insert_with(|| {
+        let slug = slugs.entry(Arc::clone(cwd)).or_insert_with(|| {
             SharedArgs {
                 project: Some(cwd.to_string()),
                 ..SharedArgs::default()
             }
             .claude_project_slug()
-            .unwrap()
+            .expect("project is always set")
         });
         if slug.as_str() != entry.project.as_ref() {
             continue;
         }
         contexts
-            .entry(entry.project.clone())
+            .entry(Arc::clone(&entry.project))
             .and_modify(|context: &mut Option<Arc<str>>| {
                 if context.as_ref() != Some(cwd) {
                     *context = None;
                 }
             })
-            .or_insert_with(|| Some(cwd.clone()));
+            .or_insert_with(|| Some(Arc::clone(cwd)));
     }
     contexts
 }

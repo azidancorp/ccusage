@@ -154,7 +154,10 @@ fn path_normal_components(path: &Path) -> Vec<String> {
     path.components()
         .filter_map(|component| match component {
             Component::Normal(part) => part.to_str().map(ToString::to_string),
-            _ => None,
+            Component::Prefix(_)
+            | Component::RootDir
+            | Component::CurDir
+            | Component::ParentDir => None,
         })
         .collect()
 }
@@ -192,11 +195,11 @@ fn nested_stream_id(parts: &[String]) -> Option<String> {
         return None;
     }
     let mut stream_id = MAIN_STREAM_ID.to_string();
-    for pair in parts.chunks_exact(2) {
-        if pair[0] != KIMI_SUBAGENTS_DIR_NAME {
+    for [directory, subagent_id] in parts.as_chunks::<2>().0 {
+        if directory != KIMI_SUBAGENTS_DIR_NAME {
             return None;
         }
-        let subagent_id = pair[1].trim();
+        let subagent_id = subagent_id.trim();
         if subagent_id.is_empty() {
             return None;
         }

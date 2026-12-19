@@ -226,13 +226,15 @@ pub(super) fn load_project_rows(
                 entry_rows(id, entries)
             }),
             _ if id == codex::SOURCE.id() => Box::new(move || codex_rows(pricing)),
-            _ => Box::new(move || {
-                let request = source.request(LoadKind::Session, pricing);
-                match source.source().load_project_entries(&request)? {
-                    Some(entries) => entry_rows(id, entries),
-                    None => Ok(Vec::new()),
-                }
-            }),
+            RunSourceKind::Claude | RunSourceKind::BuiltIn(_) | RunSourceKind::Named(_) => {
+                Box::new(move || {
+                    let request = source.request(LoadKind::Session, pricing);
+                    match source.source().load_project_entries(&request)? {
+                        Some(entries) => entry_rows(id, entries),
+                        None => Ok(Vec::new()),
+                    }
+                })
+            }
         };
         specs.push(AgentLoadSpec {
             index,

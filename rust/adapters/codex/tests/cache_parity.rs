@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use ccusage_adapter_codex::SOURCE;
 use ccusage_adapter_common::source::{
     LoadKind, LoadRequest, ProgressOwner, SourceOptions, UsageSource,
@@ -51,7 +53,7 @@ fn unchanged_report_uses_persistent_cache_and_appends_preserve_output_parity() {
         let second = load_debug(&shared);
         assert_eq!(second, first);
 
-        let cache_files = std::fs::read_dir(cache.join("ccusage/usage-rust"))
+        let cache_files = ccusage_test_support::read_fixture_dir(&cache.join("ccusage/usage-rust"))
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect::<Vec<_>>();

@@ -8,6 +8,10 @@ const SWE_HIGH: &str = "swe-2-1-high";
 const SWE_FLASH: &str = "swe-2-flash-medium";
 const UNPRICED: &str = "devin-mystery-1";
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the fixture builder mirrors the row columns one-to-one"
+)]
 fn chat(
     message_id: &str,
     request_id: &str,

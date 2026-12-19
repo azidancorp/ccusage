@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::{
     path::Path,
     process::{Command, Output},
@@ -129,7 +131,12 @@ fn project_fixture() -> Fixture {
 fn run(fixture: &Fixture, cwd: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_ccusage"))
         .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env(
+            "PATH",
+            ccusage_test_support::Environment::current()
+                .var_os("PATH")
+                .unwrap_or_default(),
+        )
         .env("HOME", fixture.path("empty-home"))
         .env("USERPROFILE", fixture.path("empty-userprofile"))
         .env("XDG_CONFIG_HOME", fixture.path("empty-config"))

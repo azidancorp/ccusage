@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 use std::{path::Path, process::Command};
 
 use ccusage_adapter_common::{source::SourceOptions, testing::load_entries};
