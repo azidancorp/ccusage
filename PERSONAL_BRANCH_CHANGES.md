@@ -778,6 +778,10 @@ trailers.
   displayed model stays the raw logged id. Tests:
   `prices_neon_high_at_gemini_neon_list_rates`,
   `prices_effort_suffixed_claude_and_gpt_at_base_model_rates`.
+- Devin's `ergo-1-0-<effort>` IDs resolve through `amazon/ergo-1-0`
+  (2026-12-23) at $1/$3/$0.03 per million input/output/cached, matching
+  `devin models list`. Only Ergo also strips `-max`; elsewhere `-max` can name a
+  separate model. Test: `prices_ergo_efforts_at_amazon_list_rates`.
 - Devin's context compactor (`generation_model: "compactor"`) is priced as
   `gpt-6-luna` (2026-12-08). Evidence: rows carry the response label
   "Compactor (Luna)", and `devin models list` lists GPT-6 Luna as "Low cost"

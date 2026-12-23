@@ -94,7 +94,7 @@ The local database has no trustworthy per-event cost or credit record. Cost in
 `calculate` and `auto` modes is therefore an estimate from ccusage's pricing
 map. Devin's internal `swe-*` list rates live in the operator's
 `pricingOverrides` configuration. Devin appends the reasoning effort to public
-generation IDs; Gemini, Claude, GPT, and DeepSeek IDs with an effort suffix
+generation IDs; Gemini, Claude, GPT, DeepSeek, and Ergo IDs with an effort suffix
 resolve to the base model's catalog price: for example, `gemini-4-neon-high`
 uses the `gemini-4-neon` rates and `claude-fable-5-2-high` uses
 `claude-fable-5-2`. DeepSeek deployment IDs such as

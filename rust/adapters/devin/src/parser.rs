@@ -187,6 +187,8 @@ pub(super) fn facts_to_entry(
     if let Some(model) = effort_base_model(&lower_model) {
         if model.starts_with("gemini-") {
             candidate_names.push(format!("gemini/{model}"));
+        } else if model.starts_with("ergo-") {
+            candidate_names.push(format!("amazon/{model}"));
         }
         candidate_names.push(model.to_string());
     }
@@ -269,11 +271,18 @@ fn non_blank(value: Option<&str>) -> Option<&str> {
 /// Effort is price-neutral, so these borrow the base model's catalog row.
 /// Devin's own `swe-*` models are priced through operator `pricingOverrides`.
 fn effort_base_model(model: &str) -> Option<&str> {
+    // Only Ergo treats `-max` as an effort here: ids like `gpt-5.1-codex-max`
+    // are separate models.
+    if model.starts_with("ergo-")
+        && let Some(base) = model.strip_suffix("-max")
+    {
+        return Some(base);
+    }
     ["-low", "-medium", "-high", "-xhigh"]
         .iter()
         .find_map(|suffix| model.strip_suffix(suffix))
         .filter(|base| {
-            ["gemini-", "claude-", "gpt-", "deepseek-"]
+            ["gemini-", "claude-", "gpt-", "deepseek-", "ergo-"]
                 .iter()
                 .any(|p| base.starts_with(p))
         })
@@ -424,6 +433,47 @@ mod tests {
 
             assert!(
                 (entry.cost - 0.0000423).abs() < 1e-12,
+                "{model} cost was {}",
+                entry.cost
+            );
+            assert_eq!(entry.missing_pricing_model, None, "{model}");
+        }
+    }
+
+    #[test]
+    fn prices_ergo_efforts_at_amazon_list_rates() {
+        ccusage_test_support::install_pricing_snapshots();
+        let mut pricing = ccusage_core::PricingMap::default();
+        pricing.load_json(
+            r#"{
+                "amazon/ergo-1.0": {
+                    "input_cost_per_token": 0.000001,
+                    "output_cost_per_token": 0.000003,
+                    "cache_read_input_token_cost": 0.00000003
+                }
+            }"#,
+        );
+        for effort in ["low", "medium", "high", "xhigh", "max"] {
+            let model = format!("ergo-1-0-{effort}");
+            let (_, entry) = convert_calculated(
+                row(&format!(
+                    r#"{{
+                        "role":"assistant",
+                        "message_id":"assistant-1",
+                        "metadata":{{
+                            "created_at":"2026-12-20T10:00:00Z",
+                            "generation_model":"{model}",
+                            "metrics":{{"input_tokens":100,"output_tokens":10,"cache_read_tokens":100}}
+                        }}
+                    }}"#
+                )),
+                &pricing,
+            )
+            .unwrap()
+            .expect("row has usage");
+
+            assert!(
+                (entry.cost - 0.000133).abs() < 1e-12,
                 "{model} cost was {}",
                 entry.cost
             );
