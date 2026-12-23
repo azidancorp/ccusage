@@ -211,6 +211,21 @@ impl PricingRows {
         }
     }
 
+    pub(super) fn overlaid_rows(base: &Arc<Self>, overlay: &Arc<Self>) -> Arc<Self> {
+        if overlay.matches().next().is_none() {
+            return Arc::clone(base);
+        }
+        if base.keys().all(|(_, key)| overlay.get(key).is_some()) {
+            return Arc::clone(overlay);
+        }
+        let mut rows = Self::default();
+        rows.entries.rows.reserve(base.len() + overlay.len());
+        for found in base.matches().chain(overlay.matches()) {
+            rows.entries.upsert_row(found.row.clone());
+        }
+        Arc::new(rows)
+    }
+
     fn embedded(&self) -> Option<&EmbeddedRows> {
         self.embedded.as_ref().map(EmbeddedSource::rows)
     }

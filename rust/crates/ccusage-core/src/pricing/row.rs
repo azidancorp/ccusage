@@ -373,6 +373,14 @@ impl Entries {
         }
     }
 
+    pub(super) fn upsert_row(&mut self, row: Row) {
+        if let Some(existing) = self.id(&row.key).and_then(|id| self.rows.get_mut(id)) {
+            *existing = row;
+        } else {
+            self.append_row(row);
+        }
+    }
+
     pub(super) fn get_or_insert(
         &mut self,
         key: String,

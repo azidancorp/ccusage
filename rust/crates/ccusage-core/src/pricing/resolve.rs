@@ -322,8 +322,12 @@ impl PricingMap {
         live: impl FnOnce() -> Option<&'a Self>,
     ) -> Option<&PricingRows> {
         if self.enable_models_dev_fallback {
-            self.live_models_dev
-                .get_or_init(|| live().map(|source| Arc::clone(&source.rows)));
+            self.live_models_dev.get_or_init(|| {
+                live().map(|source| match self.models_dev.as_ref() {
+                    Some(embedded) => PricingRows::overlaid_rows(embedded, &source.rows),
+                    None => Arc::clone(&source.rows),
+                })
+            });
         }
         self.available_models_dev()
     }

@@ -590,6 +590,37 @@ fn ordered_candidates_keep_free_prices_and_per_candidate_match_kinds() {
 }
 
 #[test]
+fn a_live_models_dev_miss_does_not_hide_the_embedded_row() {
+    crate::test_support::install_pricing_snapshots();
+    let mut embedded = PricingMap::default();
+    embedded.load_models_dev_json_for_tests(
+        r#"{"typesafe/jev-1.14": {"cost": {"input": 0.042, "output": 0}}}"#,
+    );
+    let mut live = PricingMap::default();
+    live.load_models_dev_json_for_tests(
+        r#"{"unrelated-live-model": {"cost": {"input": 1, "output": 2}}}"#,
+    );
+    let pricing = layered(&PricingMap::default(), Some(&embedded));
+    pricing.with_live_layer("typesafe/jev-1.14", super::super::Lookup::Pricing, || {
+        Some(&live)
+    });
+    let display = "[pi] typesafe/jev-1.14";
+    let raw = "typesafe/jev-1.14";
+
+    let (matched, rates) = pricing
+        .resolve_at(
+            Some(display),
+            &[(display, MatchKind::StrictExact), (raw, MatchKind::Fuzzy)],
+            None,
+        )
+        .expect("a live models.dev miss should fall back to the embedded row");
+
+    assert_eq!(matched, raw);
+    assert!((rates.input * 1e6 - 0.042).abs() < 1e-12);
+    assert_eq!(rates.output, 0.0);
+}
+
+#[test]
 fn respelled_adapter_ids_use_their_own_list_rates() {
     crate::test_support::install_pricing_snapshots();
     let pricing = PricingMap::load_embedded();
