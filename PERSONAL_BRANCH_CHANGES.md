@@ -578,7 +578,12 @@ highspeed tier `032e4d48`.
   The strict resolver cannot bridge the `kimi-` prefix, so both slugs warned
   as unpriced. Rates per million input/output/cache-read: pro $2/$10/$0.20,
   highspeed $4/$20/$0.20; cache-write equals the input rate. Test:
-  `pricing_identity_tests::prices_k31_slugs_at_their_moonshot_rates`.
+  `pricing_identity_tests::prices_k3_variant_slugs_at_their_moonshot_rates`.
+- Map `k3.2-flash` and `kimi-code/k3.2-flash` to `moonshot/kimi-k3.2-flash`
+  (2026-12-23): $0.30/$1.20/$0.006 per million input/output/cache-read, per
+  Moonshot's K3.2 Flash guide. The row is in the live models.dev catalog but not
+  in the embedded snapshot until the next upstream merge, so `--offline` still
+  warns until then. Same test as the K3.1 slugs.
 
 Primary owners: `rust/adapters/kimi/src/{paths,parser,loader}.rs`.
 

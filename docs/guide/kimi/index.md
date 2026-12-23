@@ -60,7 +60,7 @@ Only `StatusUpdate` messages with non-zero token usage are included. Kimi Code l
 
 ## Cost Calculation
 
-Kimi rows do not store recorded USD cost, so ccusage estimates cost from token counts and LiteLLM pricing. The default `kimi-for-coding` model is kept as the displayed model name, but pricing resolves to Moonshot K2.5 before `2026-04-20T15:28:10.072Z` and Moonshot K2.6 at or after that timestamp. The subscription's `kimi-for-coding-highspeed` tier resolves to Moonshot K2.7 Code HighSpeed, which bills at twice the standard K2.7 Code rates. The `k3.1-pro` and `k3.1-pro-highspeed` slugs resolve to the corresponding Moonshot K3.1 Pro and K3.1 Pro HighSpeed prices.
+Kimi rows do not store recorded USD cost, so ccusage estimates cost from token counts and LiteLLM pricing. The default `kimi-for-coding` model is kept as the displayed model name, but pricing resolves to Moonshot K2.5 before `2026-04-20T15:28:10.072Z` and Moonshot K2.6 at or after that timestamp. The subscription's `kimi-for-coding-highspeed` tier resolves to Moonshot K2.7 Code HighSpeed, which bills at twice the standard K2.7 Code rates. The `k3.1-pro` and `k3.1-pro-highspeed` slugs resolve to the corresponding Moonshot K3.1 Pro and K3.1 Pro HighSpeed prices, and `k3.2-flash` resolves to Moonshot K3.2 Flash.
 
 ## Environment Variables
 

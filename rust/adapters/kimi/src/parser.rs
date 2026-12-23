@@ -580,7 +580,7 @@ fn model_candidates(entry: &KimiUsageEntry) -> Vec<(String, MatchKind)> {
         );
     } else if is_kimi_k3_slug(&entry.model) {
         candidates.insert(0, ("moonshot/kimi-k3".into(), MatchKind::Exact));
-    } else if let Some(model) = kimi_k31_pricing_model(&entry.model) {
+    } else if let Some(model) = kimi_k3_variant_pricing_model(&entry.model) {
         candidates.insert(0, (model.into(), MatchKind::Exact));
     }
     let kind = if is_kimi_for_coding_migrating_slug(&entry.model) {
@@ -627,12 +627,13 @@ fn is_kimi_k3_slug(model: &str) -> bool {
     )
 }
 
-fn kimi_k31_pricing_model(model: &str) -> Option<&'static str> {
+fn kimi_k3_variant_pricing_model(model: &str) -> Option<&'static str> {
     match model.trim().to_ascii_lowercase().as_str() {
         "k3.1-pro" | "kimi-code/k3.1-pro" => Some("moonshot/kimi-k3.1-pro"),
         "k3.1-pro-highspeed" | "kimi-code/k3.1-pro-highspeed" => {
             Some("moonshot/kimi-k3.1-pro-highspeed")
         }
+        "k3.2-flash" | "kimi-code/k3.2-flash" => Some("moonshot/kimi-k3.2-flash"),
         _ => None,
     }
 }
@@ -909,7 +910,7 @@ mod pricing_identity_tests {
     }
 
     #[test]
-    fn prices_k31_slugs_at_their_moonshot_rates() {
+    fn prices_k3_variant_slugs_at_their_moonshot_rates() {
         ccusage_test_support::install_pricing_snapshots();
         let mut pricing = ccusage_core::PricingMap::default();
         pricing.load_json(
@@ -925,6 +926,12 @@ mod pricing_identity_tests {
                     "output_cost_per_token": 0.00002,
                     "cache_creation_input_token_cost": 0.000004,
                     "cache_read_input_token_cost": 0.0000002
+                },
+                "moonshot/kimi-k3.2-flash": {
+                    "input_cost_per_token": 0.0000003,
+                    "output_cost_per_token": 0.0000012,
+                    "cache_creation_input_token_cost": 0.0000003,
+                    "cache_read_input_token_cost": 0.000000006
                 }
             }"#,
         );
@@ -936,7 +943,12 @@ mod pricing_identity_tests {
             speed: None,
             cache_creation: None,
         };
-        for (model, expected) in [("k3.1-pro", 0.000742), ("k3.1-pro-highspeed", 0.001482)] {
+        for (model, expected) in [
+            ("k3.1-pro", 0.000742),
+            ("k3.1-pro-highspeed", 0.001482),
+            ("k3.2-flash", 0.00009606),
+            ("kimi-code/k3.2-flash", 0.00009606),
+        ] {
             let entry = KimiUsageEntry {
                 timestamp: ccusage_core::parse_ts_timestamp("2026-11-17T10:00:00Z").unwrap(),
                 session_id: "s".into(),
