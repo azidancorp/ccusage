@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use ccusage_adapter_common::timestamps::epoch_secs_or_millis;
 use ccusage_core::{
-    cost::{EntryPricing, PriceTable, UsageGranularity, price_entry},
-    pricing::MatchKind,
+    cost::{EntryPricing, PriceTable, UsageGranularity, price_entry, price_entry_on_route},
+    pricing::{BillingRoute, MatchKind},
 };
 use jiff::tz::TimeZone as JiffTimeZone;
 use serde::Deserialize;
@@ -204,18 +204,20 @@ pub(super) fn facts_to_entry(
             )
         })
         .collect();
-    let priced = price_entry(
-        EntryPricing {
-            granularity: UsageGranularity::Request,
-            usage,
-            reasoning_tokens: 0,
-            reported_model: Some(&raw_model),
-            candidates: &candidates,
-            stored_cost: None,
-            timestamp: Some(timestamp),
-        },
-        pricing,
-    );
+    let entry_pricing = EntryPricing {
+        granularity: UsageGranularity::Request,
+        usage,
+        reasoning_tokens: 0,
+        reported_model: Some(&raw_model),
+        candidates: &candidates,
+        stored_cost: None,
+        timestamp: Some(timestamp),
+    };
+    let priced = if lower_model.starts_with("deepseek-") {
+        price_entry_on_route(entry_pricing, BillingRoute::Foreign, pricing)
+    } else {
+        price_entry(entry_pricing, pricing)
+    };
     let cost = priced.cost;
     let estimated_pricing = priced.estimated;
     let missing_pricing_model = (mode != CostMode::Display && priced.missing_pricing)
@@ -271,7 +273,7 @@ fn effort_base_model(model: &str) -> Option<&str> {
         .iter()
         .find_map(|suffix| model.strip_suffix(suffix))
         .filter(|base| {
-            ["gemini-", "claude-", "gpt-"]
+            ["gemini-", "claude-", "gpt-", "deepseek-"]
                 .iter()
                 .any(|p| base.starts_with(p))
         })
@@ -390,6 +392,38 @@ mod tests {
 
             assert!(
                 (entry.cost - expected).abs() < 1e-12,
+                "{model} cost was {}",
+                entry.cost
+            );
+            assert_eq!(entry.missing_pricing_model, None, "{model}");
+        }
+    }
+
+    #[test]
+    fn prices_deepseek_effort_snapshot_at_deepseek_peak_rates() {
+        ccusage_test_support::install_pricing_snapshots();
+        let pricing = ccusage_core::PricingMap::load_embedded();
+        for snapshot in ["1017", "1214"] {
+            let model = format!("deepseek-v4-1-flash-{snapshot}-high");
+            let (_, entry) = convert_calculated(
+                row(&format!(
+                    r#"{{
+                        "role":"assistant",
+                        "message_id":"assistant-1",
+                        "metadata":{{
+                            "created_at":"2026-11-18T10:00:00Z",
+                            "generation_model":"{model}",
+                            "metrics":{{"input_tokens":100,"output_tokens":10,"cache_read_tokens":50,"cache_creation_tokens":20}}
+                        }}
+                    }}"#
+                )),
+                &pricing,
+            )
+            .unwrap()
+            .expect("row has usage");
+
+            assert!(
+                (entry.cost - 0.0000423).abs() < 1e-12,
                 "{model} cost was {}",
                 entry.cost
             );

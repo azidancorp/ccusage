@@ -477,6 +477,8 @@ pub(super) static ALIASES: &[(&str, &str)] = &[
     ("gpt-reserve", "gpt-5.6-luna"),
     ("gpt-5.6", "gpt-5.6-sol"),
     ("gpt-5.3-spark", "gpt-5.3-codex-spark"),
+    ("deepseek-v4-1-flash-1017", "deepseek-flash"),
+    ("deepseek-v4-1-flash-1214", "deepseek-flash"),
 ];
 
 // NOTE(2026-08-31, #1679): DeepSeek V4 changed rates on August 16, 2026. Preserve the earlier rates for earlier usage (rates recorded in #1643).

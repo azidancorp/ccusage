@@ -62,10 +62,12 @@ The local database has no trustworthy per-event cost or credit record, so cost
 in `calculate` and `auto` modes is an estimate from ccusage's pricing map; see
 [Cost Modes](/guide/cost-modes). Devin's internal `swe-*` models have no
 catalog pricing and warn as unpriced unless the operator supplies
-[pricing overrides](/guide/config-files#pricing-overrides). Public Gemini
-generation IDs with an effort suffix resolve to the base Gemini model's
-catalog price: for example, `gemini-4-neon-high` uses the `gemini-4-neon`
-rates.
+[pricing overrides](/guide/config-files#pricing-overrides). Public Gemini,
+Claude, GPT, and DeepSeek generation IDs with an effort suffix resolve to the
+base model's catalog price: for example, `gemini-4-neon-high` uses the
+`gemini-4-neon` rates. DeepSeek deployment IDs such as
+`deepseek-v4-1-flash-1214-high` use the flat peak `deepseek-flash` rates
+because Devin does not record a first-party DeepSeek route.
 
 ## Out of Scope
 
